@@ -20,9 +20,22 @@ Zwei offizielle Schnittstellen von developer.dhl.com, beide optional:
    Sendungen nicht erneut abfragen. Die Business-Abfrage (d-get-piece-detail) liefert nur Sendungen aus dem
    eigenen Nummernkreis eines Geschäftskunden und wird deshalb nicht genutzt.
 
-Auswahl ("api"): auto = Parcel DE, wenn ein API-Secret hinterlegt ist, sonst Unified. Lehnt Parcel DE die
-Anmeldung ab, wird Parcel DE für einige Stunden pausiert und Unified verwendet (nur im Modus auto).
-Funktioniert ohne E-Mail-Eingang: manuell eingetragene Nummern werden direkt abgefragt.
+3. Öffentliche Sendungsverfolgung von dhl.de (1.1.0, ohne Konto/API-Key, Standard ohne Zugangsdaten)
+   GET https://www.dhl.de/int-verfolgen/data/search?piececode=…&noRedirect=true&language=de
+   Dieselbe JSON-Abfrage, die die Seite dhl.de/…/verfolgen.html im Browser selbst ausführt – ohne Anmeldung,
+   Cookie oder Token. Nicht offiziell dokumentiert, kann sich ändern. Antwort: sendungen[].sendungsdetails
+   (sendungsverlauf.status/datumAktuellerStatus/events[datum,ort,status], istZugestellt, zustellung.
+   zustellzeitfensterVon/-Bis, liveTracking{state,countdown,timeframe}), "sendungNichtGefunden", "rateLimited".
+   Live-Tracking (Zustellstopps, Live-Zeitfenster) gibt DHL nur nach Eingabe der Empfänger-PLZ heraus; diese
+   Prüfung (POST …/data/shipment) ist durch eine Bot-Erkennung geschützt und lehnt automatisierte Abfragen ab
+   (getestet 07.10.2026: HTTP 406). Sie wird deshalb nicht verwendet – die Sendung zeigt dann
+   „Live-Daten erfordern zusätzliche Verifikation“. Liefert DHL Live-Daten in der öffentlichen Antwort mit,
+   werden sie übernommen.
+
+Auswahl ("api"): auto = Parcel DE (mit API-Secret) → Unified (mit API-Key) → öffentliche Sendungsverfolgung.
+Lehnt eine offizielle Schnittstelle die Anmeldung ab, wird sie für einige Stunden pausiert und die nächste
+verwendet (nur im Modus auto). Funktioniert ohne E-Mail-Eingang: manuell eingetragene Nummern werden direkt
+abgefragt.
 Ankündigungen (optional): Benachrichtigungsmails von DHL / Deutsche Post.
 """
 from __future__ import annotations
@@ -51,7 +64,9 @@ _TEST_NUMBER = "00340434000000000000"
 
 UNIFIED = "unified"
 PARCEL_DE = "parcel_de"
-API_LABELS = {UNIFIED: "Shipment Tracking – Unified", PARCEL_DE: "Parcel DE Tracking"}
+PUBLIC = "public"
+API_LABELS = {UNIFIED: "Shipment Tracking – Unified", PARCEL_DE: "Parcel DE Tracking",
+              PUBLIC: "Öffentliche Sendungsverfolgung (dhl.de)"}
 
 
 class _AuthError(ProviderError):
@@ -88,22 +103,37 @@ def _local_day(value: str) -> str:
     return ""
 
 
+def mask(number: str) -> str:
+    """Sendungsnummer fürs Log: „0034…1234“."""
+    return number if len(number) <= 8 else f"{number[:4]}…{number[-4:]}"
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
 @register
 class DhlProvider(ApiProvider):
     id = "dhl"
     name = "DHL"
     detection_priority = 10
     email_domains = ("dhl.de", "dhl.com", "deutschepost.de")
-    required_secrets = ("api_key",)
+    required_secrets = ()   # 1.1.0: ohne API-Key über die öffentliche Sendungsverfolgung
     supports_test = True
+    accepts_postal_code = True
     settings_schema = (
-        Field("api_key", "API-Key (DHL Developer App)", secret=True,
+        Field("public_tracking", "Öffentliche Sendungsverfolgung von dhl.de", "bool", True,
+              help="Fragt Sendungen ohne Kundenkonto und ohne API-Key über die öffentliche Sendungsverfolgung "
+                   "von dhl.de ab (dieselbe Abfrage wie im Browser). Übertragen wird nur die Sendungsnummer. "
+                   "Mit API-Key werden zuerst die offiziellen Schnittstellen verwendet."),
+        Field("api_key", "API-Key (DHL Developer App, optional)", secret=True,
               help="Consumer Key aus developer.dhl.com → My Apps. Gilt für jede DHL-API, für die die App "
                    "freigeschaltet ist (Shipment Tracking – Unified und/oder Parcel DE Tracking). "
                    "Wird nur genutzt, wenn der Testmodus aus ist."),
-        Field("api", "DHL-Schnittstelle", "select", "auto", options=("auto", PARCEL_DE, UNIFIED),
-              help="auto = Parcel DE Tracking, wenn ein API-Secret hinterlegt ist, sonst Shipment Tracking – "
-                   "Unified. Lehnt DHL Parcel DE ab, nutzt auto vorübergehend Unified."),
+        Field("api", "DHL-Schnittstelle", "select", "auto", options=("auto", PARCEL_DE, UNIFIED, PUBLIC),
+              help="auto = Parcel DE Tracking (mit API-Secret), sonst Shipment Tracking – Unified (mit API-Key), "
+                   "sonst die öffentliche Sendungsverfolgung. Lehnt DHL eine offizielle Schnittstelle ab, nutzt "
+                   "auto vorübergehend die nächste."),
         Field("api_secret", "API-Secret (nur Parcel DE Tracking)", secret=True,
               help="Secret derselben App aus My Apps. Parcel DE Tracking muss DHL für die Produktion "
                    "freischalten („Die produktive Verwendung wird durch DHL freigeschaltet“)."),
@@ -113,8 +143,9 @@ class DhlProvider(ApiProvider):
         Field("tracking_password", "Tracking-Passwort (Parcel DE, nur falls von DHL vergeben)", secret=True),
         Field("language", "Sprache der Statustexte", "select", "de", options=("de", "en")),
         Field("recipient_postal_code", "Postleitzahl des Empfängers (optional)",
-              help="Wird nur an DHL übertragen und nur bei Einzelabfragen mitgeschickt. Parcel DE liefert damit "
-                   "z.B. Ort und Adresse von Filiale/Packstation, Unified ausführlichere Sendungsdaten."),
+              help="Wird nur an DHL übertragen und nur bei Einzelabfragen der offiziellen Schnittstellen "
+                   "mitgeschickt (eine bei der Sendung hinterlegte PLZ hat Vorrang). Parcel DE liefert damit z.B. Ort "
+                   "und Adresse von Filiale/Packstation, Unified ausführlichere Sendungsdaten."),
         *throttle_fields(60, 250, "Kostenloser DHL-Zugang: 250. Nur erhöhen, wenn DHL ein höheres Kontingent "
                                   "freigegeben hat. Bei 60 Minuten reicht das für etwa 10 aktive Sendungen."),
     )
@@ -132,8 +163,10 @@ class DhlProvider(ApiProvider):
 
     API_URL = "https://api-eu.dhl.com/track/shipments"
     PARCEL_URL = "https://api-eu.dhl.com/parcel/de/tracking/v0/shipments"
+    PUBLIC_URL = "https://www.dhl.de/int-verfolgen/data/search"
     RATE_LIMIT_PAUSE = 30
-    PARCEL_AUTH_PAUSE = timedelta(hours=6)  # nach abgelehnter Anmeldung bei Parcel DE (Modus auto)
+    PARCEL_AUTH_PAUSE = timedelta(hours=6)  # nach abgelehnter Anmeldung bei Parcel DE/Unified (Modus auto)
+    PUBLIC_BLOCK_PAUSE = timedelta(hours=2)  # DHL verweigert die öffentliche Abfrage (HTTP 403/406)
     MAX_XML_BYTES = 500_000
 
     # Parcel DE: "International Coded Event" (Codeliste ICE/RIC von DHL, Stand 05/2026) → Status.
@@ -218,22 +251,54 @@ class DhlProvider(ApiProvider):
 
     def _mode(self) -> str:
         mode = self._setting("api") or "auto"
-        return mode if mode in ("auto", PARCEL_DE, UNIFIED) else "auto"
+        return mode if mode in ("auto", PARCEL_DE, UNIFIED, PUBLIC) else "auto"
+
+    def _public_enabled(self) -> bool:
+        value = self.settings.get("public_tracking", True)
+        return value in (True, 1, "1", "true", "on", "yes")
 
     def _parcel_paused(self) -> bool:
         until = parse_ts(self.state.get("parcel_de_paused_until"))
         return until is not None and datetime.now(timezone.utc) < until
 
+    def _paused(self, key: str) -> bool:
+        until = parse_ts(self.state.get(key))
+        return until is not None and datetime.now(timezone.utc) < until
+
     def _plan(self) -> list[str]:
-        """Reihenfolge der Schnittstellen für eine Abfrage (die zweite nur nach abgelehnter Anmeldung)."""
+        """Reihenfolge der Schnittstellen für eine Abfrage (die nächste nur nach abgelehnter Anmeldung)."""
         mode = self._mode()
         if mode == UNIFIED:
             return [UNIFIED]
         if mode == PARCEL_DE:
             return [PARCEL_DE]
+        if mode == PUBLIC:
+            return [PUBLIC]
+        plan = []
         if self.parcel_configured() and not self._parcel_paused():
-            return [PARCEL_DE, UNIFIED]
-        return [UNIFIED]
+            plan.append(PARCEL_DE)
+        if self._setting("api_key") and (not self._paused("unified_paused_until") or not self._public_enabled()):
+            plan.append(UNIFIED)
+        if self._public_enabled():
+            plan.append(PUBLIC)
+        return plan
+
+    def credentials_status(self) -> str:
+        """Ohne API-Key genügt die öffentliche Sendungsverfolgung; nur wenn sie aus ist, fehlt der Key."""
+        if self._setting("api_key"):
+            return "ok"
+        if self._mode() in (UNIFIED, PARCEL_DE) or not self._public_enabled():
+            return "missing"
+        return "none"
+
+    def _missing_credentials(self) -> str:
+        return ("DHL: API-Key nicht hinterlegt und öffentliche Sendungsverfolgung ausgeschaltet "
+                "(Einstellungen → DHL)")
+
+    def interval_minutes(self, shipment=None) -> int:
+        """Öffentliche Abfrage: Abstand nach Status (angekündigt selten, in Zustellung häufiger)."""
+        self.ADAPTIVE_INTERVALS = (self._plan() or [""])[0] == PUBLIC
+        return super().interval_minutes(shipment)
 
     def live_details(self) -> dict:
         mode = self._mode()
@@ -245,7 +310,9 @@ class DhlProvider(ApiProvider):
         if bool(self._setting("tracking_user")) != bool(self._setting("tracking_password")):
             missing.append("tracking_password" if self._setting("tracking_user") else "tracking_user")
         plan = self._plan()
-        api = plan[0] if "api_key" not in missing and "api_secret" not in missing else ""
+        if plan and plan[0] == PUBLIC:
+            missing = [m for m in missing if m != "api_key"]
+        api = plan[0] if plan and "api_key" not in missing and "api_secret" not in missing else ""
         show_parcel = mode != UNIFIED and bool(self._setting("api_secret"))
         last = self.state.get("last_api_success") if isinstance(self.state.get("last_api_success"), dict) else {}
         return {
@@ -274,29 +341,48 @@ class DhlProvider(ApiProvider):
 
     # --- Abfrage -----------------------------------------------------------
 
-    def _fetch(self, tracking_number: str) -> Shipment:
+    def _fetch(self, tracking_number: str, postal_code: str = "") -> Shipment:
         plan = self._plan()
-        for index, api in enumerate(plan):
-            try:
-                shipment = self._fetch_parcel(tracking_number) if api == PARCEL_DE else \
-                    self._fetch_unified(tracking_number)
-            except _AuthError as exc:
-                if api == PARCEL_DE:
-                    self.state["parcel_de_error"] = str(self._redact(exc))[:300]
-                if api == PARCEL_DE and index + 1 < len(plan):
-                    self._pause_parcel(str(self._redact(exc)))
-                    self.log.warning("%s – Parcel DE pausiert, verwende %s", self._redact(exc), API_LABELS[UNIFIED])
-                    continue
-                raise
-            self._api_success(api)
-            return shipment
-        raise ProviderError("DHL: keine Schnittstelle verfügbar", abort=True)  # nicht erreichbar
+        self._postal_code = postal_code if re.fullmatch(r"\d{5}", postal_code or "") else ""
+        try:
+            for index, api in enumerate(plan):
+                try:
+                    if api == PARCEL_DE:
+                        shipment = self._fetch_parcel(tracking_number)
+                    elif api == UNIFIED:
+                        shipment = self._fetch_unified(tracking_number)
+                    else:
+                        shipment = self._fetch_public(tracking_number)
+                except _AuthError as exc:
+                    if api == PARCEL_DE:
+                        self.state["parcel_de_error"] = str(self._redact(exc))[:300]
+                    if index + 1 < len(plan):
+                        if api == PARCEL_DE:
+                            self._pause_parcel(str(self._redact(exc)))
+                        else:
+                            until = datetime.now(timezone.utc) + self.PARCEL_AUTH_PAUSE
+                            self.state["unified_paused_until"] = until.isoformat(timespec="seconds")
+                        self.log.warning("%s – %s pausiert, verwende %s", self._redact(exc), API_LABELS[api],
+                                         API_LABELS[plan[index + 1]])
+                        continue
+                    raise
+                self._api_success(api)
+                return shipment
+        finally:
+            self._postal_code = ""
+        raise ProviderError("DHL: keine Schnittstelle verfügbar (API-Key fehlt, öffentliche Sendungsverfolgung aus)",
+                            abort=True, level=logging.INFO)
+
+    def _recipient_postal_code(self) -> str:
+        """PLZ der Sendung (manuell erfasst) vor der allgemeinen Einstellung – nur für die offiziellen APIs."""
+        code = getattr(self, "_postal_code", "") or self._setting("recipient_postal_code")
+        return code if re.fullmatch(r"\d{5}", code) else ""
 
     def _request(self, tracking_number: str) -> urllib.request.Request:
         """Request an Shipment Tracking – Unified."""
         params = {"trackingNumber": tracking_number, "language": self.settings.get("language") or "de"}
-        postal_code = self._setting("recipient_postal_code")
-        if re.fullmatch(r"\d{5}", postal_code):
+        postal_code = self._recipient_postal_code()
+        if postal_code:
             params["recipientPostalCode"] = postal_code
         return urllib.request.Request(
             f"{self.API_URL}?{urllib.parse.urlencode(params)}",
@@ -335,8 +421,8 @@ class DhlProvider(ApiProvider):
             outer.set("password", password)
         outer.set("language-code", self._setting("language") or "de")
         inner = ET.SubElement(outer, "data", {"piece-code": tracking_number})
-        postal_code = self._setting("recipient_postal_code")
-        if re.fullmatch(r"\d{5}", postal_code):
+        postal_code = self._recipient_postal_code()
+        if postal_code:
             inner.set("zip-code", postal_code)
         return '<?xml version="1.0" encoding="UTF-8" standalone="no"?>' + ET.tostring(outer, encoding="unicode")
 
@@ -490,10 +576,189 @@ class DhlProvider(ApiProvider):
             events=history,
         )
 
+    # --- Öffentliche Sendungsverfolgung (dhl.de) -----------------------------------
+
+    _LIVE_ACTIVE = ("ok", "reduced")
+    _LIVE_UNAVAILABLE = ("notavailable", "invalid", "n/a")
+    _EXACT_STOPS = ("CD01", "CD02")    # „Nur noch 1 / {0} Zustellstopps“; CD10…CD50 = „mehr als 10…50“
+
+    def _public_request(self, tracking_number: str) -> urllib.request.Request:
+        params = {"piececode": tracking_number, "noRedirect": "true", "language": self._setting("language") or "de"}
+        return urllib.request.Request(
+            f"{self.PUBLIC_URL}?{urllib.parse.urlencode(params)}",
+            headers={"Accept": "application/json", "User-Agent": f"LoxBerry-Pakettracker/{__version__}"},
+        )
+
+    def _fetch_public(self, tracking_number: str) -> Shipment:
+        if self._paused("public_blocked_until"):
+            until = parse_ts(self.state.get("public_blocked_until"))
+            raise ProviderError(f"[PAKETTRACKER][DHL] Öffentliche Sendungsverfolgung pausiert bis "
+                                f"{until.astimezone():%H:%M} Uhr (DHL hatte die Abfrage abgelehnt)",
+                                abort=True, level=logging.INFO, kind="temporary_provider_error")
+        self._reserve_call()
+        self.log.debug("[PAKETTRACKER][DHL] Tracking %s", mask(tracking_number))
+        try:
+            body = self._send(self._public_request(tracking_number))
+        except urllib.error.HTTPError as exc:
+            raise self._public_http_error(exc, tracking_number) from None
+        self._mark_checked(tracking_number)
+        self.log.debug("[PAKETTRACKER][DHL] Public tracking request successful")
+        shipment = self.parse_public(body, tracking_number)
+        usage = self.state["usage"]
+        self.log.info("[PAKETTRACKER][DHL] %s: %s%s (öffentliche Sendungsverfolgung, heute %d/%d Abfragen)",
+                      mask(tracking_number), shipment.status.key,
+                      f", Zeitfenster {shipment.eta_window}" if shipment.eta_window else "",
+                      usage["count"], self.settings.get("daily_limit", 250))
+        if shipment.live_tracking == "active":
+            self.log.info("[PAKETTRACKER][DHL] Live tracking available%s", f", remaining stops: {shipment.remaining_stops}"
+                          if shipment.remaining_stops is not None else "")
+        elif shipment.live_tracking == "verification_required":
+            self.log.info("[PAKETTRACKER][DHL] Live-Daten erfordern zusätzliche Verifikation (Empfänger-PLZ im Browser)")
+        return shipment
+
+    def _public_http_error(self, exc: urllib.error.HTTPError, tracking_number: str) -> ProviderError:
+        code = exc.code
+        if code == 404:
+            self._mark_checked(tracking_number)
+            return ProviderError("[PAKETTRACKER][DHL] Sendung (noch) nicht gefunden – bisherige Daten bleiben erhalten",
+                                 level=logging.INFO, kind="tracking_not_found")
+        if code == 429:
+            return self._rate_limited(exc, "")
+        if code in (401, 403, 406):
+            until = datetime.now(timezone.utc) + self.PUBLIC_BLOCK_PAUSE
+            self.state["public_blocked_until"] = until.isoformat(timespec="seconds")
+            return ProviderError(f"[PAKETTRACKER][DHL] Öffentliche Sendungsverfolgung verweigert die Abfrage (HTTP {code}) "
+                                 f"– Pause bis {until.astimezone():%H:%M} Uhr, bisherige Daten bleiben erhalten",
+                                 abort=True, kind="temporary_provider_error")
+        if code >= 500:
+            return ProviderError(f"[PAKETTRACKER][DHL] Temporary provider error (HTTP {code}) – neuer Versuch im nächsten "
+                                 "Lauf", abort=True, kind="temporary_provider_error")
+        return ProviderError(f"[PAKETTRACKER][DHL] Unerwartete Antwort der Sendungsverfolgung (HTTP {code})",
+                             kind="temporary_provider_error")
+
+    def parse_public(self, body: bytes, tracking_number: str) -> Shipment:
+        data = self._load_json(body)
+        if not isinstance(data, dict):
+            raise ProviderError("[PAKETTRACKER][DHL] Ungültige Antwort der Sendungsverfolgung (kein JSON) – "
+                                "Format evtl. geändert", kind="parsing_error")
+        if data.get("rateLimited") or data.get("isRateLimited"):
+            until = datetime.now(timezone.utc) + timedelta(minutes=self.RATE_LIMIT_PAUSE)
+            self.state["cooldown_until"] = until.isoformat(timespec="seconds")
+            raise ProviderError(f"[PAKETTRACKER][DHL] Rate-Limit der Sendungsverfolgung – Pause bis "
+                                f"{until.astimezone():%H:%M} Uhr", abort=True, kind="rate_limited")
+        items = [x for x in data.get("sendungen") or [] if isinstance(x, dict)] if isinstance(data.get("sendungen"), list) else None
+        if items is None:
+            raise ProviderError("[PAKETTRACKER][DHL] Unbekannte Antwortstruktur (keine Sendungsliste) – Format evtl. "
+                                "geändert, bisherige Daten bleiben erhalten", kind="parsing_error")
+        number = tracking_number.upper()
+        item = next((x for x in items if str(x.get("id", "")).upper() == number), items[0] if items else None)
+        if item is None or item.get("sendungNichtGefunden"):
+            raise ProviderError("[PAKETTRACKER][DHL] Sendung (noch) nicht gefunden – bisherige Daten bleiben erhalten",
+                                level=logging.INFO, kind="tracking_not_found")
+        if not isinstance(item.get("sendungsdetails"), dict):
+            raise ProviderError("[PAKETTRACKER][DHL] Unbekannte Antwortstruktur (keine Sendungsdetails)",
+                                kind="parsing_error")
+        try:
+            return self.map_public(item, tracking_number)
+        except (AttributeError, TypeError, ValueError, KeyError):
+            raise ProviderError("[PAKETTRACKER][DHL] Antwort der Sendungsverfolgung nicht auswertbar – Format evtl. "
+                                "geändert", kind="parsing_error") from None
+
+    @classmethod
+    def map_public(cls, item: dict, tracking_number: str) -> Shipment:
+        details = _dict(item.get("sendungsdetails"))
+        course = _dict(details.get("sendungsverlauf"))
+        delivery = _dict(details.get("zustellung"))
+        live = _dict(details.get("liveTracking"))
+        events = sorted(
+            (TrackingEvent(timestamp=str(e.get("datum") or ""), description=str(e.get("status") or "").strip(),
+                           location=str(e.get("ort") or "").strip())
+             for e in course.get("events") or [] if isinstance(e, dict)),
+            key=lambda e: e.timestamp, reverse=True)
+        text = str(course.get("status") or course.get("kurzStatus") or (events[0].description if events else "")).strip()
+        timestamp = str(course.get("datumAktuellerStatus") or (events[0].timestamp if events else ""))
+        progress = course.get("fortschritt") if isinstance(course.get("fortschritt"), int) else 0
+
+        if details.get("istZugestellt"):
+            status = Status.DELIVERED
+        elif details.get("ruecksendung"):
+            status = Status.RETURNED
+        elif delivery.get("benachrichtigtInFiliale") or delivery.get("abholcodeAvailable"):
+            status = Status.PICKUP_READY
+        else:
+            status = (status_from_keywords(text, cls._TEXT_RULES)
+                      or status_from_keywords(text, ((Status.ANNOUNCED, ("elektronisch angekündigt",
+                                                                          "elektronisch an dhl übermittelt",
+                                                                          "auftragsdaten")),))
+                      or (Status.IN_TRANSIT if progress >= 1 or events else Status.ANNOUNCED if text else Status.UNKNOWN))
+            if str(live.get("state") or "").lower() in cls._LIVE_ACTIVE and status in (Status.IN_TRANSIT, Status.ANNOUNCED):
+                status = Status.OUT_FOR_DELIVERY
+
+        eta, window = "", ""
+        frame = _dict(live.get("timeframe"))
+        if frame.get("from"):   # Live-Zeitfenster am Zustelltag hat Vorrang
+            eta, window = local_window(str(frame.get("from")), str(frame.get("to") or ""))
+        if not eta:
+            start, end = str(delivery.get("zustellzeitfensterVon") or ""), str(delivery.get("zustellzeitfensterBis") or "")
+            if start and end and start != end:
+                eta, window = local_window(start, end)
+            elif start or end:
+                eta = local_window(start or end, "")[0]
+        if not eta and delivery.get("wunschtag"):
+            eta = _local_day(str(delivery.get("wunschtag"))[:10])
+
+        state = str(live.get("state") or "").lower()
+        live_tracking, stops = "", None
+        if state in cls._LIVE_ACTIVE:
+            live_tracking = "active"
+            key = str(live.get("countdownTextKey") or "").upper()
+            if key in cls._EXACT_STOPS and isinstance(live.get("countdown"), int):
+                stops = live["countdown"]
+            elif key == "CD01":
+                stops = 1
+        elif state == "finished":
+            live_tracking = "finished"
+        elif state in cls._LIVE_UNAVAILABLE:
+            live_tracking = "unavailable"
+        elif status == Status.OUT_FOR_DELIVERY and (details.get("mehrInformationenVerfuegbar") or not live):
+            live_tracking = "verification_required"   # DHL zeigt Live-Daten nur nach PLZ-Eingabe im Browser
+
+        return Shipment(
+            provider=cls.id,
+            tracking_number=tracking_number,
+            status=status,
+            status_text=text,
+            eta=eta if status != Status.DELIVERED else "",
+            eta_window=window if status != Status.DELIVERED else "",
+            last_update=timestamp,                    # ohne Zeitstempel keine Statusübernahme
+            delivered_at=timestamp if status == Status.DELIVERED else "",
+            events=events,
+            live_tracking=live_tracking,
+            remaining_stops=stops,
+            last_location=events[0].location if events else "",
+        )
+
     # --- Verbindungstest -------------------------------------------------------
 
     def _test_api(self, api: str, number: str) -> tuple[bool, str]:
         label = API_LABELS[api]
+        if api == PUBLIC:
+            try:
+                self._reserve_call()
+                try:
+                    body = self._send(self._public_request(number))
+                except urllib.error.HTTPError as exc:
+                    raise self._public_http_error(exc, number) from None
+                try:
+                    shipment = self.parse_public(body, number)
+                except ProviderError as exc:
+                    if exc.kind == "tracking_not_found":
+                        return True, f"{label}: ✓ erreichbar (ohne Konto/API-Key) · Sendung unbekannt"
+                    raise
+                self._api_success(api)
+                return True, f"{label}: ✓ erreichbar (ohne Konto/API-Key) · ✓ Sendungsdaten ({shipment.status.label})"
+            except ProviderError as exc:
+                return False, f"{label}: ✗ {exc}"
         try:
             if api == PARCEL_DE:
                 self._parcel_preconditions()
@@ -527,11 +792,13 @@ class DhlProvider(ApiProvider):
         if self.credentials_status() == "missing":
             raise ProviderError(self._missing_credentials())
         number = tracking_number or _TEST_NUMBER
-        apis = ([PARCEL_DE] if self._setting("api_secret") or self._mode() == PARCEL_DE else []) + \
-            ([UNIFIED] if self._mode() != PARCEL_DE else [])
+        mode = self._mode()
+        apis = ([PARCEL_DE] if self._setting("api_secret") or mode == PARCEL_DE else []) + \
+            ([UNIFIED] if mode not in (PARCEL_DE, PUBLIC) and (self._setting("api_key") or mode == UNIFIED) else []) + \
+            ([PUBLIC] if mode == PUBLIC or (mode == "auto" and self._public_enabled()) else [])
         results = [self._test_api(api, number) for api in apis]
         message = " | ".join(text for _, text in results)
-        used = self._plan()[0]
+        used = (self._plan() or [apis[0]])[0]
         ok = dict(zip(apis, (r[0] for r in results)))
         if not ok.get(used, False) and not (self._mode() == "auto" and any(ok.values())):
             raise ProviderError(message)

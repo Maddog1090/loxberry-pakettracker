@@ -2,7 +2,7 @@
 
 **Paketverfolgung für Loxone:** Pakettracker sammelt Ankündigungen und Sendungsstatus von **DHL, Amazon, Hermes, DPD, GLS und UPS** und stellt sie dem Loxone Miniserver über **MQTT** (und optional REST) bereit – z.B. für „Heute kommt ein Paket“ in der Loxone-App oder eine Erinnerung, ein Paket abzuholen.
 
-**Version 1.0.2** · LoxBerry ≥ 3.0 (getestet mit 4.0) · Autor: ToRe90 · [MIT-Lizenz](LICENSE)
+**Version 1.1.0** · LoxBerry ≥ 3.0 (getestet mit 4.0) · Autor: ToRe90 · [MIT-Lizenz](LICENSE)
 
 📖 **Ausführliche Anleitung (Deutsch): [docs/ANLEITUNG_DE.md](docs/ANLEITUNG_DE.md)** – auf dem LoxBerry unter Plugin → **Hilfe** → **Ausführliche Anleitung öffnen**.
 
@@ -12,7 +12,7 @@
 
 | Anbieter | Datenquelle | Was Sie brauchen |
 |---|---|---|
-| **DHL** | Offizielle APIs (Shipment Tracking – Unified, optional Parcel DE Tracking), E-Mail optional | kostenloser API-Key (developer.dhl.com) – funktioniert für manuell eingetragene Nummern **ohne E-Mail-Eingang**. Parcel DE Tracking zusätzlich mit API-Secret, nach Freischaltung durch DHL ([Anleitung 11](docs/ANLEITUNG_DE.md#11-dhl-einrichten)) |
+| **DHL** | **Öffentliche Sendungsverfolgung von dhl.de** (ohne Konto/API-Key, seit 1.1.0), optional offizielle APIs (Shipment Tracking – Unified, Parcel DE Tracking), E-Mail optional | nichts – die Sendungsnummer genügt, auch **ohne E-Mail-Eingang**. Mit kostenlosem API-Key (developer.dhl.com) werden zuerst die offiziellen APIs genutzt ([Anleitung 11](docs/ANLEITUNG_DE.md#11-dhl-einrichten)) |
 | **UPS** | Offizielle API (OAuth) + E-Mail | kostenlose Client-ID + Secret (developer.ups.com) und/oder E-Mail-Eingang |
 | **Amazon** | E-Mail (IMAP) | E-Mail-Eingang |
 | **Hermes** | E-Mail (IMAP) + optionale Live-Abfrage (myhermes.de, inoffiziell) | E-Mail-Eingang und/oder Live-Abfrage einschalten |
@@ -49,7 +49,7 @@ Screenshots liegen in [`docs/screenshots/`](docs/screenshots/) (Dateinamen siehe
 - LoxBerry ab Version 3.0 (entwickelt gegen die Konventionen von LoxBerry 3, getestet auf LoxBerry 4.0.0.15)
 - MQTT Gateway des LoxBerry (bei LoxBerry 3/4 enthalten) für die Loxone-Anbindung
 - Für Amazon, Hermes, DPD, GLS: ein Postfach mit IMAP-Zugang
-- Optional: DHL-API-Key, UPS-Zugangsdaten
+- Optional: DHL-API-Key (nicht nötig – DHL funktioniert auch über die öffentliche Sendungsverfolgung), UPS-Zugangsdaten
 
 ## Installation
 
@@ -70,7 +70,7 @@ Einstellungen, Zugangsdaten und Sendungen bleiben bei jedem Update erhalten.
 2. Im **MQTT Gateway** prüfen, ob Werte unter `pakettracker/…` ankommen.
 3. Loxone einrichten (siehe unten), solange der Testmodus läuft.
 4. **Einstellungen → E-Mail-Eingang** einrichten und testen.
-5. Optional DHL-API-Key und UPS-Zugangsdaten eintragen. DHL-Sendungsnummern unter **Sendungen** eintragen – dafür ist kein E-Mail-Eingang nötig.
+5. Optional DHL-API-Key und UPS-Zugangsdaten eintragen. DHL-Sendungsnummern unter **Sendungen** eintragen – dafür sind weder E-Mail-Eingang noch API-Key nötig.
 6. **Testmodus ausschalten** und auf der Seite **Anbieter** kontrollieren.
 
 Schritt für Schritt: [Anleitung, Abschnitt 4](docs/ANLEITUNG_DE.md#4-erste-inbetriebnahme).

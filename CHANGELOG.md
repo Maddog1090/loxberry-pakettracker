@@ -4,6 +4,31 @@ Alle nennenswerten Änderungen am Plugin. Format nach [Keep a Changelog](https:/
 
 > Die Versionen bis einschließlich 0.2.2 entstanden am 2026-10-02 während der Entwicklung und wurden nicht öffentlich veröffentlicht. Die Datumsangaben sind die Build-Daten. 0.2.2 ist die erste zur Veröffentlichung vorgesehene Version.
 
+## [1.1.0] – 2026-10-07
+
+### Hinzugefügt
+- **DHL ohne Konto und ohne API-Key:** öffentliche Sendungsverfolgung von dhl.de (dieselbe JSON-Abfrage wie im Browser, nur die Sendungsnummer wird übertragen). Manuell eingetragene DHL-Nummern werden damit im normalen Abfragezyklus automatisch aktualisiert – Status, Statustext, Zeitpunkt, Sendungsverlauf mit Ort, zugestellt/in Zustellung/abholbereit/Rücksendung sowie Zustelltag und -zeitfenster, soweit DHL sie öffentlich anzeigt. Neue Einstellung *Öffentliche Sendungsverfolgung von dhl.de* (Standard: an) und Schnittstelle *Öffentliche Sendungsverfolgung* in *DHL-Schnittstelle*.
+- DHL-Live-Tracking (Zustellstopps, Live-Zeitfenster) gibt DHL nur nach einer PLZ-Prüfung im Browser frei, die automatisierte Abfragen ablehnt. Das Plugin umgeht diese Prüfung nicht und zeigt „Live-Daten erfordern zusätzliche Verifikation.“ Liefert DHL Live-Daten in der öffentlichen Antwort mit, werden sie übernommen.
+- Optionale **Empfänger-PLZ je Sendung** (Sendungen → Sendung hinzufügen) – nur für die offiziellen DHL-APIs mit API-Key, nie angezeigt, geloggt oder in state.json/MQTT/REST ausgegeben.
+- Neue **optionale** Slot-Felder (MQTT/REST, bestehende unverändert): `live_tracking`, `remaining_stops`, `last_update`, `last_checked`, `tracking_error`; je Sendung zusätzlich `last_location`.
+- Fehlerarten je Sendung (`tracking_error`): `tracking_not_found`, `temporary_provider_error`, `provider_unreachable`, `parsing_error`, `verification_required`, `live_tracking_unavailable`, `rate_limited`. Der letzte gültige Status bleibt bei jedem Fehler erhalten.
+- Weboberfläche: Live-Tracking-Hinweis, Zustellstopps (falls vorhanden), letztes Ereignis mit Ort, letzte Aktualisierung und Abfragefehler je Sendung.
+- Öffentliche DHL-Abfrage mit angepassten Abständen: angekündigt höchstens alle 3 Stunden, in Zustellung alle 15 Minuten, zugestellt nicht mehr; Pause nach Ablehnung (2 h) bzw. Rate-Limit (30 min). Log-Zeilen `[PAKETTRACKER][DHL]` mit gekürzter Sendungsnummer.
+
+### Geändert
+- DHL-Schnittstelle *Automatisch*: Parcel DE (API-Key + Secret) → Unified (API-Key) → öffentliche Sendungsverfolgung. Mit API-Key bleibt die offizielle Logik unverändert die erste Wahl; lehnt DHL den Key ab, wird die offizielle Schnittstelle 6 Stunden pausiert und die Sendung öffentlich abgefragt.
+- DHL ohne API-Key gilt nicht mehr als „nur E-Mail“/„keine Quelle“, sondern als Live-Quelle.
+
+### Behoben
+- **Amazon-/Mail-Datumslogik:** Eine „Versendet“-Mail mit dem Hinweis „…sobald Ihr Paket in Zustellung ist“ wurde als *In Zustellung* geführt. Sätze über einen künftigen Zustand („sobald“, „wenn“, „wird morgen zugestellt“) bestimmen den Status nicht mehr; „versendet“ wird als *Unterwegs* erkannt.
+- Ein ausdrückliches Datum („Mittwoch, 7. Oktober“) hat Vorrang vor „heute“ im selben Text – eine abendliche Mail für den Folgetag erscheint nicht mehr als „kommt heute“.
+- „Ihr Paket wird morgen zugestellt“ wurde als *Zugestellt* erkannt; jetzt *Unterwegs* mit Termin morgen.
+- „In Zustellung“ ohne Datum setzt keinen Termin „heute“ mehr und überschreibt keinen bekannten zukünftigen Termin. „heute/morgen“ wird wie bisher sofort anhand des Mailzeitpunkts (Europe/Berlin) in ein festes Datum umgerechnet.
+
+### Hinweis
+- **DPD unverändert:** Automatisches DPD-Webtracking ist nicht Bestandteil dieser Version – die öffentliche DPD-Sendungsverfolgung verlangt für Details eine PLZ-Prüfung mit CAPTCHA. DPD-Sendungen werden weiterhin über die Benachrichtigungsmails aktualisiert.
+- Die öffentliche DHL-Abfrage ist nicht offiziell dokumentiert und kann sich ändern; das Plugin meldet dann einen Auswertungsfehler und behält den letzten Stand.
+
 ## [1.0.2] – 2026-10-03
 
 ### Hinzugefügt

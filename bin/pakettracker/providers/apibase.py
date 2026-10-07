@@ -51,9 +51,26 @@ class ApiProvider(Provider):
 
     # --- Drosselung --------------------------------------------------------
 
-    def due(self, tracking_number: str) -> bool:
+    # 1.1.0: Abstand je Sendung nach Status (nur Anbieter mit ADAPTIVE_INTERVALS, z.B. öffentliche Sendungsverfolgung).
+    # Angekündigt selten, unterwegs normal, in Zustellung häufiger – zugestellte Sendungen fragt die Engine nie ab.
+    ADAPTIVE_INTERVALS: ClassVar[bool] = False
+    ANNOUNCED_MIN_MINUTES: ClassVar[int] = 180
+    OUT_FOR_DELIVERY_MINUTES: ClassVar[int] = 15
+
+    def interval_minutes(self, shipment: Shipment | None = None) -> int:
+        interval = int(self.settings.get("check_interval_minutes", 60))
+        if not self.ADAPTIVE_INTERVALS or shipment is None:
+            return interval
+        from ..models import Status
+        if shipment.status in (Status.ANNOUNCED, Status.UNKNOWN) and shipment.live_checked:
+            return max(interval, self.ANNOUNCED_MIN_MINUTES)
+        if shipment.status == Status.OUT_FOR_DELIVERY or shipment.live_tracking == "active":
+            return min(interval, self.OUT_FOR_DELIVERY_MINUTES)
+        return interval
+
+    def due(self, tracking_number: str, shipment: Shipment | None = None) -> bool:
         last = parse_ts(self.state.get("last_checked", {}).get(tracking_number))
-        interval = timedelta(minutes=self.settings.get("check_interval_minutes", 60))
+        interval = timedelta(minutes=self.interval_minutes(shipment))
         return last is None or datetime.now(timezone.utc) - last >= interval
 
     def forget(self, active_numbers: set[str]) -> None:
@@ -103,7 +120,7 @@ class ApiProvider(Provider):
         until = datetime.now(timezone.utc) + pause
         self.state["cooldown_until"] = until.isoformat(timespec="seconds")
         return ProviderError(f"{self.name}-Rate-Limit erreicht (HTTP 429){detail} – Pause bis "
-                             f"{until.astimezone():%H:%M} Uhr", abort=True)
+                             f"{until.astimezone():%H:%M} Uhr", abort=True, kind="rate_limited")
 
     # --- HTTP ----------------------------------------------------------------
 
@@ -116,15 +133,16 @@ class ApiProvider(Provider):
             raise
         except (TimeoutError, socket.timeout):
             raise ProviderError(f"{self.name} antwortet nicht (Zeitüberschreitung nach {self.TIMEOUT:g} s)",
-                                abort=True) from None
+                                abort=True, kind="provider_unreachable") from None
         except urllib.error.URLError as exc:
             if isinstance(exc.reason, (TimeoutError, socket.timeout)):
                 raise ProviderError(f"{self.name} antwortet nicht (Zeitüberschreitung nach {self.TIMEOUT:g} s)",
-                                    abort=True) from None
-            raise ProviderError(f"{self.name} nicht erreichbar: {exc.reason}", abort=True) from None
+                                    abort=True, kind="provider_unreachable") from None
+            raise ProviderError(f"{self.name} nicht erreichbar: {exc.reason}", abort=True,
+                                kind="provider_unreachable") from None
         except (http.client.HTTPException, OSError) as exc:
             raise ProviderError(f"Verbindung zu {self.name} fehlgeschlagen: {exc.__class__.__name__}",
-                                abort=True) from None
+                                abort=True, kind="provider_unreachable") from None
         finally:
             self.state["last_call_epoch"] = self._clock()
 
@@ -159,18 +177,18 @@ class ApiProvider(Provider):
             message = message.replace(secret, "***")
         if message == str(exc):
             return exc
-        return ProviderError(message, abort=exc.abort, level=exc.level)
+        return ProviderError(message, abort=exc.abort, level=exc.level, kind=exc.kind)
 
     def _missing_credentials(self) -> str:
         labels = [f.label.split(" (")[0] for f in self.settings_schema if f.key in self.required_secrets]
         return f"{self.name}: {' / '.join(labels)} nicht hinterlegt (Einstellungen → {self.name})"
 
-    def fetch(self, tracking_number: str) -> Shipment:
+    def fetch(self, tracking_number: str, postal_code: str = "") -> Shipment:
         if self.credentials_status() == "missing":
             raise ProviderError(f"{self._missing_credentials()} – keine Live-Abfrage (nur E-Mail, falls eingerichtet)",
                                 abort=True, level=logging.INFO)
         try:
-            return self._fetch(tracking_number)
+            return self._fetch(tracking_number, postal_code) if postal_code else self._fetch(tracking_number)
         except ProviderError as exc:
             raise self._redact(exc) from None
 

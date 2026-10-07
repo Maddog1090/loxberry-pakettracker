@@ -102,6 +102,40 @@ Am 02.10.2026 mit der offiziellen Doku auf developer.dhl.com abgeglichen:
 
 Der Zustand (Tageszähler, letzte Abfrage je Sendung, Pause) liegt in `data/provider_state.json` und übersteht Upgrades über das bestehende Backup. Der Testmodus nutzt diesen Pfad nicht. Beim Wechsel aus dem Testmodus verwirft die Engine die simulierten Statusdaten einmalig.
 
+## DHL – öffentliche Sendungsverfolgung (seit 1.1.0)
+
+Ohne API-Key fragt `DhlProvider` die JSON-Abfrage der Seite dhl.de/…/verfolgen.html ab:
+`GET https://www.dhl.de/int-verfolgen/data/search?piececode=<nr>&noRedirect=true&language=de` – ohne Cookie,
+Token oder Anmeldung, User-Agent `LoxBerry-Pakettracker/<version>` (am 07.10.2026 geprüft, auch vom LoxBerry aus).
+
+| Antwortfeld | Verwendung |
+|---|---|
+| `sendungen[].sendungNichtGefunden` | `tracking_not_found` (Status bleibt) |
+| `rateLimited` | `rate_limited`, 30 min Pause |
+| `sendungsdetails.sendungsverlauf.status/datumAktuellerStatus/fortschritt/events[datum,ort,status]` | Statustext, `last_update`, Verlauf, `last_location`; Status über Statustext (`_TEXT_RULES`), Fortschritt als Rückfall |
+| `istZugestellt`, `ruecksendung`, `zustellung.benachrichtigtInFiliale/abholcodeAvailable` | zugestellt, Rücksendung, abholbereit |
+| `zustellung.zustellzeitfensterVon/-Bis`, `wunschtag` | Termin/Zeitfenster |
+| `liveTracking.state` (`ok`/`reduced` aktiv, `finished`, `notavailable`/`invalid`/`n/a`), `countdown` + `countdownTextKey` (`CD01`/`CD02` = genaue Zahl, `CD10…CD50` = „mehr als …“), `timeframe.from/to` | `live_tracking`, `remaining_stops` (nur genaue Zahlen), Live-Zeitfenster |
+
+Live-Daten gibt dhl.de nur nach der PLZ-Prüfung `POST /int-verfolgen/data/shipment` heraus (Session, CSRF-Header,
+Akamai-Bot-Erkennung). Automatisierte Aufrufe werden abgelehnt (HTTP 406, getestet 07.10.2026). Das Plugin ruft diese
+Prüfung bewusst **nicht** auf; ohne Live-Objekt bei „in Zustellung“ setzt es `live_tracking = verification_required`.
+
+Reihenfolge im Modus `auto`: Parcel DE (Key+Secret) → Unified (Key) → öffentlich. Ein abgelehnter offizieller Zugang
+wird 6 h pausiert (`parcel_de_paused_until`, `unified_paused_until`). HTTP 403/406 der öffentlichen Abfrage →
+`public_blocked_until` (2 h). Adaptive Abstände (`ApiProvider.interval_minutes`, nur öffentliche Abfrage):
+angekündigt ≥ 180 min, in Zustellung/Live aktiv ≤ 15 min, sonst `check_interval_minutes`.
+
+Fehlerarten (`ProviderError.kind` → `Shipment.tracking_error`, MQTT `slot/<n>/tracking_error`): `tracking_not_found`,
+`temporary_provider_error`, `provider_unreachable`, `parsing_error`, `verification_required`,
+`live_tracking_unavailable`, `rate_limited`. Die Engine behält bei jedem Fehler den letzten gültigen Status.
+
+Die optionale Empfänger-PLZ je Sendung (`tracked.json` → `postal_code`) geht nur an Unified/Parcel DE und nie in
+`state.json`, MQTT, REST oder das Log.
+
+**DPD:** unverändert nur E-Mail. Die öffentliche DPD-Seite (`my.dpd.de`) ist serverseitig gerendert, die alte
+REST-Abfrage antwortet nicht mehr, Details erfordern PLZ + CAPTCHA – daher keine automatische Web-Abfrage.
+
 ## DHL Parcel DE Tracking (seit 1.0.2)
 
 Am 03.10.2026 mit der DHL-Doku „DHL Paket DE Sendungsverfolgung (Post & Paket Deutschland)“, DHLs Postman-Sammlung und der ICE/RIC-Codeliste (05/2026) abgeglichen.

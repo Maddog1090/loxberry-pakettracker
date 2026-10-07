@@ -16,9 +16,13 @@ if ($_POST['action'] === 'add_tracking') {
     $number = strtoupper(preg_replace('/[\s-]+/', '', (string)($_POST['tracking_number'] ?? '')));
     $provider = (string)($_POST['provider'] ?? 'auto');
     $description = mb_substr(trim((string)($_POST['description'] ?? '')), 0, 100);
+    // Optionale Empfänger-PLZ (1.1.0): nur für die offizielle DHL-API; wird nie angezeigt oder geloggt
+    $postal_code = preg_replace('/\s+/', '', (string)($_POST['postal_code'] ?? ''));
 
     if (!preg_match('/^[A-Z0-9-]{6,40}$/', $number) || !in_array($provider, $provider_ids, true)) {
         $messages[] = ['error', $L['SHIPMENTS.INVALID']];
+    } elseif ($postal_code !== '' && !preg_match('/^\d{5}$/', $postal_code)) {
+        $messages[] = ['error', $L['SHIPMENTS.INVALID_POSTAL']];
     } elseif (in_array($number, array_column($tracked, 'tracking_number'), true)) {
         $messages[] = ['error', $L['SHIPMENTS.DUPLICATE']];
     } else {
@@ -38,7 +42,11 @@ if ($_POST['action'] === 'add_tracking') {
                 $note .= ' ' . sprintf($L['SHIPMENTS.AMBIGUOUS'], implode(', ', array_slice($names, 1)));
             }
         }
-        $tracked[] = ['provider' => $provider, 'tracking_number' => $number, 'description' => $description];
+        $entry = ['provider' => $provider, 'tracking_number' => $number, 'description' => $description];
+        if ($postal_code !== '') {
+            $entry['postal_code'] = $postal_code;
+        }
+        $tracked[] = $entry;
         $ok = pt_write_json(pt_path('tracked'), $tracked);
         $messages[] = $ok ? [!empty($detected['ambiguous']) ? 'error' : 'ok', $L['SHIPMENTS.ADDED'] . $note]
                           : ['error', $L['COMMON.SAVE_FAILED']];

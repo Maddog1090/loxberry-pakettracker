@@ -189,6 +189,11 @@ class Shipment:
     events: list[TrackingEvent] = field(default_factory=list)
     # Zeitpunkt der letzten erfolgreichen Live-Abfrage (API lieferte einen Status)
     live_checked: str = ""
+    # 1.1.0 – nur aus öffentlichen Live-Abfragen, nie geschätzt (leer/None = nicht bekannt)
+    live_tracking: str = ""        # "" | active | finished | verification_required | unavailable
+    remaining_stops: int | None = None
+    last_location: str = ""        # Ort des letzten Ereignisses
+    tracking_error: str = ""       # letzter Abfragefehler (Code, z.B. tracking_not_found); Status bleibt erhalten
 
     @property
     def id(self) -> str:
@@ -203,6 +208,8 @@ class Shipment:
         self.status = Status.UNKNOWN
         self.status_text = self.eta = self.eta_window = self.last_update = self.delivered_at = ""
         self.live_checked = ""
+        self.live_tracking = self.last_location = self.tracking_error = ""
+        self.remaining_stops = None
         self.events = []
 
     def live_fresh(self, now: datetime | None = None) -> bool:
@@ -276,6 +283,10 @@ class Shipment:
             self.eta, self.eta_window = other.eta, other.eta_window
         if other.events:
             self.events = list(other.events)
+        if authoritative:   # Live-Zusatzdaten gelten nur für den Stand der jeweiligen Abfrage
+            self.live_tracking, self.remaining_stops = other.live_tracking, other.remaining_stops
+            self.last_location = other.last_location or self.last_location
+            self.tracking_error = ""
         if self.status == Status.DELIVERED and not self.delivered_at:
             self.delivered_at = other.delivered_at or other.last_update
 
@@ -298,6 +309,10 @@ class Shipment:
             "origins": list(self.origins),
             "events": [asdict(e) for e in self.events],
             "live_checked": self.live_checked,
+            "live_tracking": self.live_tracking,
+            "remaining_stops": self.remaining_stops,
+            "last_location": self.last_location,
+            "tracking_error": self.tracking_error,
         }
 
     @classmethod
@@ -318,4 +333,8 @@ class Shipment:
             origins=list(data.get("origins", [])),
             events=[TrackingEvent(**e) for e in data.get("events", [])],
             live_checked=data.get("live_checked", ""),
+            live_tracking=str(data.get("live_tracking") or ""),
+            remaining_stops=data.get("remaining_stops") if isinstance(data.get("remaining_stops"), int) else None,
+            last_location=str(data.get("last_location") or ""),
+            tracking_error=str(data.get("tracking_error") or ""),
         )

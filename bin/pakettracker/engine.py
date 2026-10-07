@@ -150,14 +150,17 @@ def _collect(cfg: Config, paths: Paths, today: date | None = None) -> CollectRes
     # Live-Tracking – Fehler betreffen nur die jeweilige Sendung bzw. den Anbieter;
     # bisherige Daten bleiben dann unverändert erhalten.
     unavailable: set[str] = set()
+    postal_codes = {manual.normalize(e["tracking_number"]): str(e.get("postal_code") or "")
+                    for e in manual.load(paths.tracked_file) if e.get("postal_code")}
     for shipment in store.values():
         provider = providers[shipment.provider]
         if shipment.is_final or not (provider.live_tracking or provider.mock) or provider.id in unavailable:
             continue
-        if not provider.mock and not provider.due(shipment.tracking_number):
+        if not provider.mock and not provider.due(shipment.tracking_number, shipment):
             continue
         try:
-            result = provider.track(shipment.tracking_number)
+            # Eine Abfrage je Sendung und Lauf: das normalisierte Ergebnis speist state.json, Oberfläche, MQTT und REST
+            result = provider.track(shipment.tracking_number, postal_code=postal_codes.get(shipment.tracking_number, ""))
             if result.last_update and not provider.mock:  # die API kennt die Sendung und liefert einen Status
                 result.live_checked = now_iso()
             # Live-Status hat Vorrang – auch vor einer später eingegangenen (älteren) Mailprognose
@@ -168,6 +171,9 @@ def _collect(cfg: Config, paths: Paths, today: date | None = None) -> CollectRes
             unavailable.add(provider.id)
             log.info("%s", exc)
         except ProviderError as exc:
+            # Letzter gültiger Status bleibt – nie löschen oder als zugestellt markieren; nur den Fehler vermerken
+            if exc.kind:
+                shipment.tracking_error = exc.kind
             log.log(exc.level, "%s: %s", shipment.id, exc)
             if exc.level >= logging.WARNING:
                 health.failure(provider.id, str(exc))
@@ -175,6 +181,7 @@ def _collect(cfg: Config, paths: Paths, today: date | None = None) -> CollectRes
                 unavailable.add(provider.id)
                 log.info("%s: weitere Abfragen in diesem Lauf ausgesetzt", provider.name)
         except Exception:
+            shipment.tracking_error = "parsing_error"
             log.exception("%s: unerwarteter Fehler bei der Abfrage", shipment.id)
             health.failure(provider.id, "Unerwarteter Fehler (Details im Log)")
 

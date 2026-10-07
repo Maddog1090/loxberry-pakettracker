@@ -28,13 +28,21 @@ class ProviderError(Exception):
     abort=True: Der Anbieter wird für den Rest des Laufs nicht mehr abgefragt
                 (z.B. ungültiger API-Key, Netzwerk weg, Rate-Limit).
     level:      Log-Level, mit dem die Engine den Fehler protokolliert.
+    kind:       Fehlerart (1.1.0) – wird an der Sendung vermerkt (tracking_error), der Status bleibt erhalten:
+                tracking_not_found, temporary_provider_error, provider_unreachable, parsing_error,
+                verification_required, live_tracking_unavailable, rate_limited (leer = sonstiger Fehler)
     Die Meldung darf keine Zugangsdaten enthalten.
     """
 
-    def __init__(self, message: str, *, abort: bool = False, level: int = logging.WARNING):
+    def __init__(self, message: str, *, abort: bool = False, level: int = logging.WARNING, kind: str = ""):
         super().__init__(message)
         self.abort = abort
         self.level = level
+        self.kind = kind
+
+
+ERROR_KINDS = ("tracking_not_found", "temporary_provider_error", "provider_unreachable", "parsing_error",
+               "verification_required", "live_tracking_unavailable", "rate_limited")
 
 
 # Erkennungssicherheit einer Sendungsnummer
@@ -146,17 +154,24 @@ class Provider(ABC):
         """Prüft Zugangsdaten/Erreichbarkeit; liefert eine Meldung oder wirft ProviderError."""
         raise ProviderError(f"{self.name}: kein Verbindungstest verfügbar")
 
-    def due(self, tracking_number: str) -> bool:
+    def due(self, tracking_number: str, shipment: Shipment | None = None) -> bool:
         """Soll die Sendung in diesem Lauf live abgefragt werden? (Nur außerhalb des Testmodus.)"""
         return True
 
     def forget(self, active_numbers: set[str]) -> None:
         """Gibt Zustandsdaten zu Sendungen frei, die nicht mehr verfolgt werden."""
 
-    def track(self, tracking_number: str) -> Shipment:
+    def track(self, tracking_number: str, postal_code: str = "") -> Shipment:
+        """postal_code: optionale Empfänger-PLZ einer manuell erfassten Sendung (nur für Anbieter, die damit
+        zusätzliche Daten freigeben; wird nie geloggt)."""
         if self.mock:
             return mock_shipment(self.id, tracking_number)
+        if postal_code and self.accepts_postal_code:
+            return self.fetch(tracking_number, postal_code=postal_code)
         return self.fetch(tracking_number)
+
+    # True, wenn fetch() eine Empfänger-PLZ je Sendung annimmt (DHL)
+    accepts_postal_code: ClassVar[bool] = False
 
     def fetch(self, tracking_number: str) -> Shipment:
         """Live-Abfrage beim Anbieter. Wirft ProviderError bei erwartbaren Fehlern."""
@@ -181,16 +196,28 @@ DEFAULT_EMAIL_RULES: tuple[tuple[Status, tuple[str, ...]], ...] = (
                         "delayed", "exception", "delivery attempt")),
     (Status.RETURNED, ("rücksendung", "zurückgesendet", "zurück an den absender", "returned")),
     (Status.DELIVERED, ("zugestellt", "geliefert", "delivered")),
-    (Status.IN_TRANSIT, ("versandt", "verschickt", "unterwegs", "auf dem weg", "shipped", "on the way",
+    (Status.IN_TRANSIT, ("versandt", "versendet", "verschickt", "unterwegs", "auf dem weg", "shipped", "on the way",
                          "in transit")),
     (Status.ANNOUNCED, ("angekündigt", "paketankündigung", "kommt am", "kommt bald", "sendungsdaten",
                         "bestellung", "bestellt", "ordered", "label created", "information received")),
 )
 
 
+# Sätze über einen künftigen Zustand („Wir benachrichtigen Sie, sobald Ihr Paket in Zustellung ist“,
+# „Ihr Paket wird morgen zugestellt“) beschreiben NICHT den aktuellen Status.
+_CONDITIONAL = re.compile(r"[^.!?\n]*\b(?:sobald|wenn|falls|benachrichtigen|informieren|sie erhalten eine)\b[^.!?\n]*", re.I)
+_FUTURE = re.compile(r"\b(?:wird|werden)\b(?P<mid>[^.!?\n]{0,60}?)\b(?:zugestellt|geliefert)\b", re.I)
+
+
+def _current_state_text(text: str) -> str:
+    low = _CONDITIONAL.sub(" ", text.lower())
+    # „wird heute zugestellt“ bleibt (= heute in Zustellung), „wird morgen zugestellt“ ist nur ein Termin
+    return _FUTURE.sub(lambda m: m.group(0) if "heute" in m.group("mid") else " ", low)
+
+
 def status_from_keywords(text: str,
                          rules: tuple[tuple[Status, tuple[str, ...]], ...] = DEFAULT_EMAIL_RULES) -> Status | None:
-    low = text.lower()
+    low = _current_state_text(text)
     for status, words in rules:
         if any(w in low for w in words):
             return status
@@ -209,7 +236,8 @@ _MONTHS = {
     "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9, "oktober": 10, "okt": 10,
     "november": 11, "nov": 11, "dezember": 12, "dez": 12,
 }
-_ETA_HINT = re.compile(r"voraussichtlich|zustellung|lieferung|geliefert|ankunft|kommt|erwartet", re.I)
+_ETA_HINT = re.compile(r"voraussichtlich|zustellung|lieferung|lieferdatum|liefertermin|geliefert|ankunft|kommt|erwartet|"
+                       r"\bwird(?=[^.!?\n]{0,40}\b(?:zugestellt|geliefert)\b)", re.I)
 _RELATIVE = re.compile(r"\b(heute|übermorgen|morgen)\b", re.I)
 _WEEKDAYS = ("montag", "dienstag", "mittwoch", "donnerstag", "freitag", "samstag", "sonntag")
 _WEEKDAY = re.compile(r"\bam\s+(" + "|".join(_WEEKDAYS) + r")\b(?!,?\s*\d)", re.I)
@@ -229,19 +257,26 @@ def _build_date(day: int, month: int, year: int | None, reference: date) -> date
 
 
 def extract_eta(text: str, reference: date) -> str:
-    """Sucht hinter typischen Formulierungen nach einem Zustelltermin (YYYY-MM-DD)."""
+    """Sucht hinter typischen Formulierungen nach einem Zustelltermin (YYYY-MM-DD).
+
+    reference = Kalendertag der Mail (Europe/Berlin): „heute/morgen“ werden sofort in ein festes Datum
+    umgerechnet, gespeichert wird nie das Wort. Ein ausdrückliches Datum („Mittwoch, 7. Oktober“,
+    „07.10.2026“) hat Vorrang vor relativen Wörtern im selben Abschnitt („heute in Zustellung? Nein …“).
+    """
+    first_relative = ""
     for hint in _ETA_HINT.finditer(text):
         end = hint.end() + 60
         while end < len(text) and not text[end].isspace():  # kein Datum mitten im Wort abschneiden
             end += 1
         window = text[hint.end(): end]
-        found: list[tuple[int, date]] = []
+        relative: list[tuple[int, date]] = []
         if m := _RELATIVE.search(window):
             offset = {"heute": 0, "morgen": 1, "übermorgen": 2}[m.group(1).lower()]
-            found.append((m.start(), reference + timedelta(days=offset)))
+            relative.append((m.start(), reference + timedelta(days=offset)))
         if m := _WEEKDAY.search(window):  # „am Montag“ ohne Datum → nächster solcher Tag
             days_ahead = (_WEEKDAYS.index(m.group(1).lower()) - reference.weekday()) % 7
-            found.append((m.start(), reference + timedelta(days=days_ahead)))
+            relative.append((m.start(), reference + timedelta(days=days_ahead)))
+        found: list[tuple[int, date]] = []
         if m := _NUM_DATE.search(window):
             year = int(m.group(3)) if m.group(3) else None
             if year is not None and year < 100:
@@ -254,7 +289,9 @@ def extract_eta(text: str, reference: date) -> str:
                 found.append((m.start(), d))
         if found:
             return min(found)[1].isoformat()
-    return ""
+        if relative and not first_relative:
+            first_relative = min(relative)[1].isoformat()
+    return first_relative
 
 
 def local_window(start: str, end: str) -> tuple[str, str]:

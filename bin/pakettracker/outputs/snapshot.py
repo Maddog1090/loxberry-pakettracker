@@ -20,16 +20,27 @@ def _status_text(s: Shipment, today: date) -> str:
     return text if text or not s.status_text else s.status.label
 
 
+# 1.1.0: zusätzliche, optionale Slot-Felder (neue MQTT-Topics, bestehende bleiben unverändert). Leer = unbekannt.
+#   live_tracking   "" | active | finished | verification_required | unavailable
+#   remaining_stops Zustellstopps bis zur Zustellung (nur wenn der Anbieter sie öffentlich liefert)
+#   last_update     Zeitpunkt der letzten Statusinformation des Anbieters (ISO)
+#   last_checked    Zeitpunkt der letzten erfolgreichen Live-Abfrage (ISO)
+#   tracking_error  letzter Abfragefehler (z.B. tracking_not_found, temporary_provider_error), Status bleibt erhalten
+EXTRA_EMPTY = {"live_tracking": "", "remaining_stops": "", "last_update": "", "last_checked": "", "tracking_error": ""}
+
+
 def _slot(index: int, s: Shipment | None, today: date | None = None) -> dict:
     if s is None:
         return {"slot": index, "used": 0, "provider": "", "tracking_number": "", "description": "",
                 "status": "", "status_code": 0, "status_label": "", "status_text": "", "eta": "", "eta_window": "",
-                "eta_text": ""}
+                "eta_text": "", **EXTRA_EMPTY}
     today = today or local_today()
     return {"slot": index, "used": 1, "provider": s.provider, "tracking_number": s.tracking_number,
             "description": s.description, "status": s.status.key, "status_code": int(s.status),
             "status_label": s.status.label, "status_text": _status_text(s, today), "eta": s.eta,
-            "eta_window": s.eta_window, "eta_text": s.eta_text(today)}
+            "eta_window": s.eta_window, "eta_text": s.eta_text(today),
+            "live_tracking": s.live_tracking, "remaining_stops": "" if s.remaining_stops is None else s.remaining_stops,
+            "last_update": s.last_update, "last_checked": s.live_checked, "tracking_error": s.tracking_error}
 
 
 def _shipment(s: Shipment, today: date, stale: bool) -> dict:

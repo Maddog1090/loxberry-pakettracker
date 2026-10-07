@@ -209,7 +209,9 @@ def test_provider_source_reflects_configuration(plugin_root):
     settings["email"]["enabled"] = False
     plugin_root.settings_file.write_text(json.dumps(settings))
     state, _ = dhl._run(plugin_root, config.load(plugin_root))
-    assert state["providers"]["dhl"]["source"] == "none" and state["providers"]["dhl"]["health"] == "no_source"
+    # 1.1.0: ohne API-Key und ohne E-Mail bleibt die öffentliche Sendungsverfolgung von dhl.de als Quelle
+    assert state["providers"]["dhl"]["source"] == "api" and state["providers"]["dhl"]["live"] is True
+    assert state["providers"]["dhl"]["live_api"] == "public" and state["providers"]["dhl"]["credentials"] == "none"
 
 
 # --- 7. DHL zugestellt → keine weiteren Abfragen ------------------------------------

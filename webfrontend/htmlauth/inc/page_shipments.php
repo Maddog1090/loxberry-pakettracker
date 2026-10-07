@@ -44,6 +44,12 @@ function pt_tracking_link(array $providers, string $provider, string $number): s
         <label for="description"><?= pt_h($L['SHIPMENTS.DESCRIPTION']) ?></label>
         <input type="text" id="description" name="description" maxlength="100">
     </div>
+    <div class="ui-field-contain">
+        <label for="postal_code"><?= pt_h($L['SHIPMENTS.POSTAL_CODE']) ?></label>
+        <input type="text" id="postal_code" name="postal_code" maxlength="5" inputmode="numeric" pattern="[0-9]{5}"
+               autocomplete="off">
+    </div>
+    <p class="pt-hint"><?= pt_h($L['SHIPMENTS.POSTAL_HINT']) ?></p>
     <button type="submit" class="ui-btn ui-btn-inline ui-icon-plus ui-btn-icon-left"><?= pt_h($L['SHIPMENTS.ADD']) ?></button>
     <p class="pt-hint"><?= pt_h($L['SHIPMENTS.HINT_RUN']) ?> <?= pt_h($L['SHIPMENTS.HINT_MANUAL']) ?></p>
 </form>
@@ -57,7 +63,8 @@ function pt_tracking_link(array $providers, string $provider, string $number): s
             <tr>
                 <td><?= pt_h($entry['provider'] === 'auto' ? $L['SHIPMENTS.AUTO'] : ($providers[$entry['provider']]['title'] ?? $entry['provider'])) ?></td>
                 <td><?= pt_h($entry['tracking_number']) ?></td>
-                <td><?= pt_h($entry['description'] ?? '') ?></td>
+                <td><?= pt_h($entry['description'] ?? '') ?><?php if (!empty($entry['postal_code'])): ?>
+                        <div class="pt-small"><?= pt_h($L['SHIPMENTS.POSTAL_SET']) ?></div><?php endif; ?></td>
                 <td>
                     <form method="post" action="index.php?page=shipments" data-ajax="false">
                         <?= pt_csrf_field() ?>
@@ -73,6 +80,32 @@ function pt_tracking_link(array $providers, string $provider, string $number): s
 <?php endif; ?>
 
 <?php
+/** Zusatzzeilen (1.1.0): Live-Tracking, Zustellstopps, letztes Ereignis, letzte Aktualisierung, Abfragefehler. */
+function pt_live_lines(array $s, array $L): array
+{
+    $lines = [];
+    $live = (string)($s['live_tracking'] ?? '');
+    $labels = ['active' => 'SHIPMENTS.LIVE_ACTIVE', 'verification_required' => 'SHIPMENTS.LIVE_VERIFY',
+               'unavailable' => 'SHIPMENTS.LIVE_UNAVAILABLE', 'finished' => 'SHIPMENTS.LIVE_FINISHED'];
+    if (isset($labels[$live])) {
+        $lines[] = $L[$labels[$live]];
+    }
+    if (isset($s['remaining_stops']) && is_int($s['remaining_stops'])) {
+        $lines[] = sprintf($L['SHIPMENTS.STOPS'], $s['remaining_stops']);
+    }
+    if (($s['last_location'] ?? '') !== '' && ($s['last_update'] ?? '') !== '') {
+        $lines[] = sprintf($L['SHIPMENTS.LAST_EVENT'], pt_fmt_time($s['last_update']) . ' (' . $s['last_location'] . ')');
+    }
+    if (!empty($s['live_checked'])) {
+        $lines[] = sprintf($L['SHIPMENTS.LAST_CHECKED'], pt_fmt_time($s['live_checked']));
+    }
+    $error = (string)($s['tracking_error'] ?? '');
+    if ($error !== '' && preg_match('/^[a-z_]+$/', $error) && isset($L['SHIPMENTS.ERR_' . strtoupper($error)])) {
+        $lines[] = $L['SHIPMENTS.ERR_' . strtoupper($error)];
+    }
+    return $lines;
+}
+
 /** Tabelle des aktuellen Stands; $rows aus state.json. */
 function pt_shipment_table(array $rows, array $providers, array $L): void
 { ?>
@@ -90,6 +123,9 @@ function pt_shipment_table(array $rows, array $providers, array $L): void
                     <?php if (($s['status_text'] ?? '') !== ''): ?>
                         <div class="pt-small"><?= pt_h($s['status_text']) ?></div>
                     <?php endif; ?>
+                    <?php foreach (pt_live_lines($s, $L) as $line): ?>
+                        <div class="pt-small"><?= pt_h($line) ?></div>
+                    <?php endforeach; ?>
                     <?php if (!empty($s['events'])): ?>
                         <details class="pt-small"><summary><?= pt_h(sprintf($L['SHIPMENTS.EVENTS'], count($s['events']))) ?></summary>
                             <ul class="pt-events">

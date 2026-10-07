@@ -88,9 +88,9 @@ def parse_carrier_email(provider: Provider, mail: Mail,
         return []
     detect_status = status_rules or status_from_keywords
     status = detect_status(mail.subject) or detect_status(mail.text) or Status.ANNOUNCED
+    # „In Zustellung“ allein ist kein Termin: Nur ein in der Mail genanntes Datum (bzw. „heute/morgen“, bezogen
+    # auf den Mailtag) wird übernommen. Ohne Angabe bleibt ein bereits bekannter Termin erhalten (merge).
     eta = extract_eta(content, mail_reference_date(mail))
-    if not eta and status == Status.OUT_FOR_DELIVERY:
-        eta = mail_reference_date(mail).isoformat()  # „heute in Zustellung“
     description = short_description(mail.subject)
     return [
         Shipment(

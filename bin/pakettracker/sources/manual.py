@@ -1,6 +1,9 @@
 """Manuell in der Weboberfläche erfasste Sendungsnummern (data/tracked.json).
 
-Format: [{"provider": "dhl" | "auto", "tracking_number": "...", "description": "..."}]
+Format: [{"provider": "dhl" | "auto", "tracking_number": "...", "description": "...", "postal_code": "12345"}]
+postal_code (optional, 1.1.0): Empfänger-PLZ – nur für die offiziellen DHL-APIs mit API-Key (recipientPostalCode/
+zip-code). Wird nie an die öffentliche Sendungsverfolgung übertragen, nie geloggt und nie in state.json/MQTT/REST
+ausgegeben; öffentliches DHL-Live-Tracking wird dadurch nicht freigeschaltet.
 """
 from __future__ import annotations
 
@@ -17,6 +20,10 @@ from ..util import read_json
 def load(path: Path) -> list[dict]:
     data = read_json(path, [])
     return [e for e in data if isinstance(e, dict) and e.get("tracking_number")] if isinstance(data, list) else []
+
+
+def normalize(number: str) -> str:
+    return re.sub(r"[\s-]+", "", str(number)).upper()
 
 
 def to_shipment(entry: dict, log: logging.Logger, enabled: Iterable[str] | None = None) -> Shipment | None:

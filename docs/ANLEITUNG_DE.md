@@ -1,6 +1,6 @@
 # Pakettracker für LoxBerry – Benutzeranleitung
 
-Version 1.0.2 · Autor: ToRe90 · Kontakt: existenzz-cod2@gmx.de
+Version 1.1.0 · Autor: ToRe90 · Kontakt: existenzz-cod2@gmx.de
 
 Diese Anleitung richtet sich an Anwender, die das Plugin einrichten und nutzen möchten. Programmierkenntnisse sind nicht nötig. Für einige Schritte (Logs per SSH, Backup) sind Grundkenntnisse im Umgang mit dem LoxBerry hilfreich.
 
@@ -46,7 +46,7 @@ Unterstützte Paketdienste:
 
 | Paketdienst | Woher kommen die Daten? | Was Sie brauchen |
 |---|---|---|
-| **DHL** | Offizielle DHL-Schnittstelle (API), optional zusätzlich DHL-Benachrichtigungsmails | Einen kostenlosen DHL-API-Key (dann kein E-Mail-Eingang nötig) und/oder den E-Mail-Eingang |
+| **DHL** | Öffentliche Sendungsverfolgung von dhl.de (seit 1.1.0) oder – mit API-Key – die offizielle DHL-Schnittstelle, optional zusätzlich DHL-Benachrichtigungsmails | Nichts: die Sendungsnummer genügt. Optional ein kostenloser DHL-API-Key und/oder der E-Mail-Eingang |
 | **UPS** | Offizielle UPS-Schnittstelle (API) und UPS-Benachrichtigungsmails | Kostenlose UPS-Zugangsdaten (Client-ID und Secret) und/oder den E-Mail-Eingang |
 | **Amazon** | Versand- und Zustellmails von Amazon | E-Mail-Eingang |
 | **Hermes** | Benachrichtigungsmails von Hermes, optional Live-Abfrage über die Sendungsverfolgung von myhermes.de | E-Mail-Eingang und/oder *Live-Abfrage* einschalten |
@@ -54,7 +54,7 @@ Unterstützte Paketdienste:
 | **GLS** | Benachrichtigungsmails von GLS | E-Mail-Eingang |
 | FedEx, TNT | Benachrichtigungsmails (vorbereitet, standardmäßig ausgeschaltet) | E-Mail-Eingang |
 
-**Warum nicht überall eine Schnittstelle?** Amazon, Hermes, DPD und GLS bieten Privatkunden keine offizielle Schnittstelle zur Sendungsverfolgung an. Das Plugin nutzt bewusst nur offizielle und rechtlich saubere Wege. Es meldet sich nicht auf Webseiten an und liest keine Webseiten aus. Für diese Paketdienste wertet es stattdessen die Benachrichtigungsmails aus, die Sie ohnehin bekommen. Einzige Ausnahme ist die **optionale Hermes-Live-Abfrage** (standardmäßig aus, siehe [Abschnitt 13](#13-hermes-einrichten)).
+**Warum nicht überall eine Schnittstelle?** Amazon, Hermes, DPD und GLS bieten Privatkunden keine offizielle Schnittstelle zur Sendungsverfolgung an. Das Plugin nutzt bewusst nur offizielle und rechtlich saubere Wege. Es meldet sich nicht auf Webseiten an, umgeht keine CAPTCHAs, Bot-Erkennung oder PLZ-Prüfungen und liest keine HTML-Seiten aus. Für diese Paketdienste wertet es stattdessen die Benachrichtigungsmails aus, die Sie ohnehin bekommen. Ausnahmen sind zwei öffentliche Abfragen, die auch der Browser auf der Seite des Paketdienstes ohne Anmeldung ausführt: die **öffentliche DHL-Sendungsverfolgung** (seit 1.1.0, siehe [Abschnitt 11](#11-dhl-einrichten)) und die **optionale Hermes-Live-Abfrage** (standardmäßig aus, siehe [Abschnitt 13](#13-hermes-einrichten)). Für DPD gibt es in 1.1.0 keine automatische Web-Abfrage: Die DPD-Seite verlangt für Details eine PLZ-Prüfung mit CAPTCHA.
 
 **So arbeitet das Plugin:** Alle paar Minuten (Standard: alle 15 Minuten)
 1. liest es neue Paketmails aus Ihrem Postfach,
@@ -71,7 +71,7 @@ Fällt ein Paketdienst oder das Postfach aus, arbeiten alle anderen Teile normal
 - **LoxBerry ab Version 3.0**
 - Für MQTT: der in LoxBerry integrierte **MQTT-Broker und das MQTT Gateway** (bei LoxBerry 3 enthalten)
 - Für Amazon, Hermes, DPD und GLS: ein **E-Mail-Postfach mit IMAP-Zugang**, in dem die Versandmails ankommen
-- Für DHL-Live-Daten: ein kostenloses Konto auf developer.dhl.com
+- Für DHL-Live-Daten: nichts (öffentliche Sendungsverfolgung); optional ein kostenloses Konto auf developer.dhl.com
 - Für UPS-Live-Daten: ein kostenloses UPS-Konto und ein Zugang auf developer.ups.com
 
 ---
@@ -133,7 +133,7 @@ Oben in der Plugin-Oberfläche finden Sie fünf Seiten:
 | **OK** | Der Paketdienst wurde zuletzt erfolgreich abgefragt bzw. das Postfach erfolgreich gelesen. |
 | **Fehler** | Beim letzten Versuch ist ein Fehler aufgetreten. Der Text steht in der Spalte *Letzter Fehler*. |
 | **Noch keine Daten** | Es gab noch keinen erfolgreichen Abruf, z.B. weil noch keine Sendung vorhanden ist. |
-| **Nur E-Mail (Zugangsdaten fehlen)** | DHL bzw. UPS: Ohne API-Zugangsdaten werden nur Mails ausgewertet. Das ist kein Fehler. |
+| **Nur E-Mail (Zugangsdaten fehlen)** | UPS (bzw. DHL mit ausgeschalteter öffentlicher Sendungsverfolgung): Ohne API-Zugangsdaten werden nur Mails ausgewertet. Das ist kein Fehler. |
 | **Keine Datenquelle** | Der Paketdienst kann keine Daten liefern, meist weil der E-Mail-Eingang ausgeschaltet ist und keine Zugangsdaten hinterlegt sind. |
 | **Deaktiviert** | Der Paketdienst ist in den Einstellungen ausgeschaltet. |
 
@@ -302,7 +302,27 @@ DHL-Sendungen kommen auf zwei Wegen ins Plugin:
 - **DHL-Schnittstelle (API):** Das Plugin fragt den aktuellen Status jeder DHL-Sendung direkt bei DHL ab. Das ist genauer und aktueller als die Mails.
 - **E-Mail (optional):** DHL-Benachrichtigungen („Ihr Paket kommt am …“) werden automatisch erkannt, wenn der E-Mail-Eingang eingerichtet ist.
 
-**DHL ganz ohne E-Mail:** Zugangsdaten hinterlegen (11.2–11.4) und die Sendungsnummer unter *Sendungen → Sendung hinzufügen* eintragen (Anbieter „Automatisch erkennen“ oder „DHL“). Das Plugin fragt die Sendung dann regelmäßig direkt bei DHL ab; ein E-Mail-Konto ist nicht nötig.
+**DHL ganz ohne E-Mail und ohne API-Key (seit 1.1.0):** Sendungsnummer unter *Sendungen → Sendung hinzufügen* eintragen (Anbieter „Automatisch erkennen“ oder „DHL“). Das Plugin fragt die Sendung dann mit dem normalen Abfragezyklus automatisch über die öffentliche Sendungsverfolgung von dhl.de ab (11.0). Mit API-Key (11.2–11.4) werden zuerst die offiziellen Schnittstellen genutzt.
+
+### 11.0 Öffentliche Sendungsverfolgung (ohne Konto, ohne API-Key)
+
+Das Plugin nutzt dieselbe Abfrage, die die DHL-Sendungsverfolgung im Browser ausführt (`www.dhl.de/int-verfolgen/data/search`). Übertragen wird nur die Sendungsnummer – keine Anmeldung, kein Cookie, keine PLZ. Die Abfrage ist nicht offiziell dokumentiert und kann sich ändern; dann meldet das Plugin einen Auswertungsfehler und behält den letzten Stand.
+
+| Angabe | ohne API-Key |
+|---|---|
+| Status, Statustext, Zeitpunkt der letzten Statusinformation | ja |
+| Sendungsverlauf mit Ort | ja |
+| Zugestellt / in Zustellung / abholbereit / Rücksendung | ja |
+| Voraussichtlicher Zustelltag und -zeitfenster | wenn DHL sie öffentlich anzeigt |
+| Live-Tracking am Zustelltag (Zustellstopps, Live-Zeitfenster) | **nein** – DHL gibt diese Daten nur nach Eingabe der Empfänger-PLZ im Browser frei und schützt diese Prüfung gegen automatisierte Abfragen. Das Plugin umgeht das nicht und zeigt „Live-Daten erfordern zusätzliche Verifikation.“ Liefert DHL Live-Daten in der öffentlichen Antwort mit, werden sie übernommen. |
+
+**Empfänger-PLZ je Sendung (optional):** Unter *Sendungen* kann zu einer Sendung eine PLZ hinterlegt werden. Sie wird nur bei den offiziellen Schnittstellen (mit API-Key) als `recipientPostalCode`/`zip-code` mitgeschickt, nie bei der öffentlichen Abfrage, und weder angezeigt noch geloggt. Öffentliches Live-Tracking wird dadurch **nicht** freigeschaltet.
+
+**Abfrageabstand:** grundsätzlich die Einstellung *Mindestabstand je Sendung*; bei der öffentlichen Abfrage zusätzlich angekündigte Sendungen höchstens alle 3 Stunden, Sendungen in Zustellung alle 15 Minuten, zugestellte gar nicht mehr. Jede Sendung wird je Lauf höchstens einmal abgefragt; Oberfläche, MQTT und REST nutzen dasselbe Ergebnis. Verweigert DHL die öffentliche Abfrage (HTTP 403/406), pausiert das Plugin sie für 2 Stunden; bei „Rate-Limit“ 30 Minuten.
+
+**Fehler:** Unbekannte Nummer, Störung, Netzwerk, geänderte Antwort oder Rate-Limit ändern den Status nie – die Sendung behält den letzten gültigen Stand, der Fehler steht in `tracking_error` (Oberfläche: Hinweis unter dem Status).
+
+*Einstellungen → DHL → „Öffentliche Sendungsverfolgung von dhl.de“* schaltet die Abfrage ab (dann ohne API-Key nur E-Mail).
 
 Übernommen werden, soweit DHL sie für Ihren Zugang liefert: Status, Statustext, Sendungsverlauf (Zeit, Text, Ort), voraussichtlicher Zustelltag und -zeitfenster. Fehlende Angaben werden nicht ergänzt oder geschätzt. Zugestellte Sendungen werden nicht weiter abgefragt. Schlägt eine Abfrage fehl (Zugang abgelehnt, Netzwerk, Rate-Limit, Wartung), bleiben die zuletzt bekannten Daten erhalten.
 
@@ -318,7 +338,8 @@ DHL-Sendungen kommen auf zwei Wegen ins Plugin:
 | Sandbox | – | Die Sandbox ist für Nicht-Geschäftskunden direkt nutzbar, kann laut DHL die public-Abfrage aber **nicht** ausführen – das Plugin nutzt daher nur die Produktion |
 
 **Welche wird genutzt?** Einstellung *DHL-Schnittstelle*:
-- **Automatisch** (Standard): Parcel DE Tracking, sobald ein API-Secret hinterlegt ist, sonst Shipment Tracking – Unified. Lehnt DHL den Parcel-DE-Zugang ab (HTTP 401/403 oder „Anmeldung fehlgeschlagen“), wird Parcel DE für 6 Stunden pausiert und dieselbe Abfrage einmal über Unified gestellt. Temporäre Fehler (Wartung, Netzwerk) oder unbekannte Sendungen lösen keine zweite Abfrage aus.
+- **Automatisch** (Standard): Parcel DE Tracking, sobald ein API-Secret hinterlegt ist, sonst Shipment Tracking – Unified (mit API-Key), sonst die öffentliche Sendungsverfolgung (11.0). Lehnt DHL einen offiziellen Zugang ab (HTTP 401/403 oder „Anmeldung fehlgeschlagen“), wird diese Schnittstelle für 6 Stunden pausiert und dieselbe Abfrage einmal über die nächste gestellt. Temporäre Fehler (Wartung, Netzwerk) oder unbekannte Sendungen lösen keine zweite Abfrage aus.
+- **Öffentliche Sendungsverfolgung**: nur dhl.de, auch wenn ein API-Key hinterlegt ist.
 - **Parcel DE Tracking** bzw. **Shipment Tracking – Unified**: nur diese Schnittstelle, ohne Ausweichen.
 
 **Als Privatkunde:** Ob DHL einem Privatkunden Parcel DE Tracking in der Produktion nur mit API-Key/API-Secret freischaltet, sagt die Dokumentation nicht eindeutig (siehe oben). Der zuverlässige Weg ist Shipment Tracking – Unified. Parcel DE lohnt sich, wenn DHL Ihre App dafür freigegeben hat. Die Business-Abfrage für Geschäftskunden (GKP-Benutzer mit „Verfolgen Paket & Waren“) liefert nur Sendungen aus dem eigenen Nummernkreis – für empfangene Pakete ist sie ungeeignet und wird nicht verwendet.
@@ -550,6 +571,11 @@ Loxone kann keine wechselnden Listen verarbeiten. Deshalb stehen die wichtigsten
 | `pakettracker/slot/1/eta` | Termin (JJJJ-MM-TT) | `2026-10-02` |
 | `pakettracker/slot/1/eta_window` | Zustellzeitfenster (Ortszeit), leer wenn unbekannt – derzeit von Hermes (Live-Abfrage), DHL und UPS | `10:00–14:00` |
 | `pakettracker/slot/1/eta_text` | Termin als Text, bei jedem Lauf neu: `kommt heute`, `kommt morgen`, `kommt am Fr 09.10.`, bei verspäteten Live-Sendungen `verspätet – ursprünglicher Termin 01.10.`; leer ohne Termin | `kommt heute` |
+| `pakettracker/slot/1/live_tracking` | seit 1.1.0, optional: `active`, `finished`, `verification_required` (Live-Daten nur nach Verifikation beim Paketdienst), `unavailable`; leer = unbekannt | `verification_required` |
+| `pakettracker/slot/1/remaining_stops` | seit 1.1.0, optional: Zustellstopps bis zur Zustellung – nur, wenn der Paketdienst sie öffentlich liefert; sonst leer | `8` |
+| `pakettracker/slot/1/last_update` | seit 1.1.0: Zeitpunkt der letzten Statusinformation des Paketdienstes (ISO) | `2026-10-07T08:10:00+02:00` |
+| `pakettracker/slot/1/last_checked` | seit 1.1.0: letzte erfolgreiche Live-Abfrage (ISO); leer bei reinen Mail-Sendungen | `2026-10-07T06:43:00+00:00` |
+| `pakettracker/slot/1/tracking_error` | seit 1.1.0: letzter Abfragefehler, Status bleibt erhalten: `tracking_not_found`, `temporary_provider_error`, `provider_unreachable`, `parsing_error`, `rate_limited` …; leer = ok | `` |
 | `pakettracker/slot/1/provider` | Paketdienst | `dhl` |
 | `pakettracker/slot/1/tracking_number` | Sendungsnummer | `00340434…` |
 | `pakettracker/slot/1/status` | Status als Schlüsselwort | `out_for_delivery` |

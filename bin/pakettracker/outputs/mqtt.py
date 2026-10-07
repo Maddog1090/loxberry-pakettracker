@@ -6,7 +6,9 @@ Topics (Basis-Topic konfigurierbar, Standard "pakettracker"):
   <base>/provider/<id>/shipment_count  alle Sendungen je Anbieter (inkl. heute zugestellt)
   <base>/provider/<id>/error        letzter aktueller Fehler (leer = ok)
   <base>/provider/<id>/last_success Zeitpunkt des letzten erfolgreichen Abrufs (ISO)
-  <base>/slot/<n>/<feld>            feste Slots (used, status_code, status_label, description, eta, …)
+  <base>/slot/<n>/<feld>            feste Slots (used, status_code, status_label, description, eta, …;
+                                    ab 1.1.0 zusätzlich live_tracking, remaining_stops, last_update,
+                                    last_checked, tracking_error – leer = nicht bekannt)
   <base>/updated, <base>/updated_epoch, <base>/mock_mode
   <base>/json                       Zusammenfassung + Slots als JSON (für andere Systeme)
 Alle Nachrichten werden (konfigurierbar) retained gesendet, damit Loxone nach

@@ -79,8 +79,10 @@ def problem(status, title, detail=""):
 
 
 def make_provider(**settings) -> DhlProvider:
+    # Diese Tests prüfen die offizielle Unified-API für sich – die öffentliche Sendungsverfolgung (1.1.0,
+    # Rückfall ohne/bei abgelehntem Key) testet tests/test_dhl_public.py
     base = {"api_key": API_KEY, "language": "de", "recipient_postal_code": "", "check_interval_minutes": 60,
-            "daily_limit": 250}
+            "daily_limit": 250, "public_tracking": False}
     base.update(settings)
     provider = DhlProvider(base, mock=False, log=logging.getLogger("test.dhl"), state={})
     provider.API_URL = server_url()

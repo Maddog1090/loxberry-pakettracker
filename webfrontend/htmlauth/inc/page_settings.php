@@ -53,6 +53,7 @@ $providers = pt_providers($describe);
     <tr><td><code><?= pt_h($base) ?>/provider/&lt;id&gt;/error</code></td><td><?= pt_h($L['SETTINGS.TOPIC_PROVIDER_ERROR']) ?></td></tr>
     <tr><td><code><?= pt_h($base) ?>/provider/&lt;id&gt;/last_success</code></td><td><?= pt_h($L['SETTINGS.TOPIC_PROVIDER_SUCCESS']) ?></td></tr>
     <tr><td><code><?= pt_h($base) ?>/slot/&lt;n&gt;/status_code</code></td><td><?= pt_h($L['SETTINGS.TOPIC_SLOT']) ?></td></tr>
+    <tr><td><code><?= pt_h($base) ?>/slot/&lt;n&gt;/live_tracking …</code></td><td><?= pt_h($L['SETTINGS.TOPIC_SLOT_LIVE']) ?></td></tr>
 </table>
 
 <h3><?= pt_h($L['SETTINGS.REST_EXAMPLES']) ?></h3>

@@ -16,6 +16,7 @@ from pakettracker.providers.ups import UpsProvider  # noqa: E402
 
 DhlProvider.API_URL = "http://127.0.0.1:9/echte-dhl-api-in-tests-gesperrt"
 DhlProvider.PARCEL_URL = "http://127.0.0.1:9/echte-dhl-parcel-de-api-in-tests-gesperrt"
+DhlProvider.PUBLIC_URL = "http://127.0.0.1:9/echte-dhl-sendungsverfolgung-in-tests-gesperrt"
 UpsProvider.BASE_URL = "http://127.0.0.1:9/echte-ups-api-in-tests-gesperrt"
 HermesProvider.API_URL = "http://127.0.0.1:9/echte-hermes-api-in-tests-gesperrt"
 
