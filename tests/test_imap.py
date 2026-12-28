@@ -196,7 +196,7 @@ def _with_factory(fake, fn):
         ImapSource.FACTORY = None
 
 
-def test_engine_imap_duplicates_across_folders(plugin_root):
+def test_engine_imap_duplicates_across_folders(plugin_root, fixture_clock):
     raw = fixture("hermes_today.eml")
     fake = FakeImap({"INBOX": {"uidvalidity": "1", "messages": {1: raw}},
                      "Pakete": {"uidvalidity": "1", "messages": {9: raw}}})
@@ -207,7 +207,7 @@ def test_engine_imap_duplicates_across_folders(plugin_root):
     assert state["providers"]["hermes"]["health"] == "ok" and state["email"]["error"] == ""
 
 
-def test_engine_survives_imap_failure_and_keeps_data(plugin_root):
+def test_engine_survives_imap_failure_and_keeps_data(plugin_root, fixture_clock):
     cfg = _engine_cfg(plugin_root)
     fake = FakeImap({"INBOX": {"uidvalidity": "1", "messages": {1: fixture("hermes_today.eml")}}})
     _with_factory(fake, lambda: engine.run(plugin_root, cfg, force=True))

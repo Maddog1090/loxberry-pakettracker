@@ -19,6 +19,7 @@ import re
 
 from .. import registry
 from ..models import Shipment, Status, now_iso
+from ..packstation import station_number
 from ..registry import register
 from ..schema import Field
 from ..sources.mail import Mail
@@ -35,6 +36,9 @@ _CARRIER_HINTS = (
     ("gls", re.compile(r"\bGLS\b")),
     ("ups", re.compile(r"\bUPS\b")),
 )
+# „Abgeholt: <Artikel>“ nach der Abholung an der Packstation. Nur am Anfang des Betreffs: „kann abgeholt werden“,
+# „noch nicht abgeholt“ oder ein Artikelname dürfen die Sendung nicht abschließen.
+_COLLECTED = re.compile(r"\s*(?:abgeholt|picked up)\s*:", re.I)
 PLACEHOLDER_PREFIX = "ORDER-"
 
 
@@ -48,6 +52,10 @@ class AmazonProvider(Provider):
     settings_schema = (
         Field("sender_domains", "Absender-Domains", default="amazon.de, amazon.com",
               help="Kommagetrennt. Nur Mails dieser Absender werden ausgewertet."),
+        Field("hide_at_packstation", "Nur DHL anzeigen, wenn das Paket an einer DHL-Packstation liegt", "bool", False,
+              help="Amazon nennt bei Lieferung an eine Packstation keine DHL-Sendungsnummer, das Paket erscheint "
+                   "sonst doppelt. An: Zu jeder abholbereiten DHL-Sendung wird höchstens ein passendes "
+                   "Amazon-Paket ausgeblendet (gleiche Packstation, ähnlicher Zeitpunkt)."),
     )
     strong_patterns = (re.compile(r"TBA\d{12}"),)
     tracking_url_template = ""  # Amazon-Tracking nur über das Kundenkonto
@@ -69,7 +77,12 @@ class AmazonProvider(Provider):
         content = f"{mail.subject}\n{mail.text}"
         orders = list(dict.fromkeys(_ORDER_ID.findall(content)))
         reference = orders[0] if orders else ""
-        status = status_from_keywords(mail.subject) or status_from_keywords(mail.text) or Status.ANNOUNCED
+        if _COLLECTED.match(mail.subject):
+            status = Status.DELIVERED
+        else:
+            status = (status_from_keywords(mail.subject) or status_from_keywords(mail.text)
+                      or Status.ANNOUNCED)
+        station = station_number(content) if status == Status.PICKUP_READY else ""
         product = _PRODUCT.search(mail.subject)
         if product:
             description = short_description(product.group(1), 60)
@@ -82,7 +95,8 @@ class AmazonProvider(Provider):
             return Shipment(provider=provider_id, tracking_number=number, description=description, status=status,
                             status_text=short_description(mail.subject),
                             eta=extract_eta(content, mail_reference_date(mail)),
-                            last_update=mail.date or now_iso(), reference=reference, origins=["email"])
+                            last_update=mail.date or now_iso(), reference=reference, origins=["email"],
+                            pickup_station=station)
 
         tbas = list(dict.fromkeys(n.upper() for n in _TBA.findall(content)))
         result = [shipment(self.id, n) for n in tbas]

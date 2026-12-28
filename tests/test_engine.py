@@ -48,7 +48,7 @@ def test_removed_manual_entry_disappears(plugin_root):
     assert json.loads(plugin_root.state_file.read_text())["shipments"] == []
 
 
-def test_emails_from_directory(plugin_root):
+def test_emails_from_directory(plugin_root, fixture_clock):
     cfg = _settings(plugin_root,
                     general={"mock_mode": False, "max_age_days": 365},
                     email={"enabled": True, "source": "eml_dir", "eml_dir": str(FIXTURES), "lookback_days": 90})

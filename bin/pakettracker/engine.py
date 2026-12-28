@@ -23,6 +23,7 @@ from .health import EMAIL, Health
 from .loxberry import Paths
 from .models import Shipment, Status, local_date, local_today, now_iso, parse_ts
 from .outputs import mqtt, snapshot, statefile
+from .packstation import split_duplicates
 from .providers.base import Provider, ProviderError
 from .sources import mail, manual
 from .store import ShipmentStore
@@ -34,6 +35,7 @@ log = logging.getLogger("pakettracker")
 @dataclass
 class CollectResult:
     shipments: list[Shipment]
+    hidden: list[Shipment] = field(default_factory=list)
     provider_info: dict[str, dict] = field(default_factory=dict)
     email_info: dict = field(default_factory=dict)
     errors: int = 0
@@ -207,9 +209,16 @@ def _collect(cfg: Config, paths: Paths, today: date | None = None) -> CollectRes
             continue
         result.append(shipment)
 
+    amazon, dhl = providers.get("amazon"), providers.get("dhl")
+    result, hidden = split_duplicates(
+        result, enabled=bool(amazon and dhl and amazon.settings.get("hide_at_packstation")))
+    if hidden:
+        log.info("Amazon: %d Paket(e) an einer DHL-Packstation ausgeblendet (Anzeige über DHL)", len(hidden))
+
     email_enabled = bool(cfg.get("email", "enabled"))
     return CollectResult(
         shipments=result,
+        hidden=hidden,
         provider_info={pid: health.provider_info(p, email_enabled) for pid, p in providers.items()},
         email_info=health.email_info(email_enabled),
         errors=health.errors_this_run,
@@ -237,7 +246,10 @@ def run(paths: Paths, cfg: Config, force: bool = False, today: date | None = Non
                         if cfg.get(f"providers.{cls.id}", "enabled")]
         mqtt_settings = cfg.section("mqtt")
         snap = snapshot.build(result.shipments, provider_ids, mqtt_settings["slots"], mock, today=today,
-                              provider_info=result.provider_info)
+                              provider_info=result.provider_info,
+                              mark_forecast=bool(cfg.get("general", "mark_forecast")))
+        if result.hidden:
+            snap["hidden_shipments"] = [s.to_dict() for s in result.hidden]
         snap["email"] = result.email_info
         snap["errors"] = result.errors
         last_full = previous.get("last_full_success", "") if isinstance(previous, dict) else ""

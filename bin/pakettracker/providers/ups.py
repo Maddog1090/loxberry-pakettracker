@@ -20,6 +20,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from datetime import date
 
 from ..models import Shipment, Status, TrackingEvent
 from ..registry import register
@@ -28,7 +29,7 @@ from ..sources.mail import Mail
 from . import checkdigits
 from .apibase import ApiProvider, throttle_fields
 from .base import ProviderError, status_from_keywords
-from .mailparse import parse_carrier_email
+from .mailparse import mail_reference_date, parse_carrier_email
 
 _BASE_URLS = {"production": "https://onlinetools.ups.com", "test": "https://wwwcie.ups.com"}
 
@@ -51,6 +52,50 @@ _TEXT_RULES = (
     (Status.OUT_FOR_DELIVERY, ("out for delivery", "in zustellung", "zustellung heute", "heute zugestellt")),
     (Status.PICKUP_READY, ("access point", "abholbereit", "ready for pickup", "zur abholung")),
 )
+
+
+# Deutsche UPS-Mails nennen Termine als TT/MM/JJJJ. Englische Mails bleiben bewusst außen vor: Dort ist die
+# Reihenfolge Monat/Tag, und 12/10/2026 wäre nicht von einem deutschen Datum zu unterscheiden.
+_MAIL_TERM = re.compile(
+    r"(?P<new>Neuer Termin f(?:ü|ue)r (?:die |Ihre )?Zustellung)|"
+    r"(?:Geplant|Voraussichtlich)(?:e Zustellung|es Zustell(?:ungs)?datum)", re.I)
+_MAIL_DATE = re.compile(r"[^0-9]{0,40}?(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b"
+                        r"(?:\D{0,12}?(\d{1,2}):(\d{2})\s*(?:Uhr\s*)?(?:[-–]|bis)\s*(\d{1,2}):(\d{2}))?", re.I)
+_MAIL_SHIPPER = (
+    re.compile(r"\bauf Antrag von\s+(.{2,80}?)\s*,\s*um Sie\b", re.I | re.S),
+    re.compile(r"\bSendungsdetails\s+Von:\s*([^\n]{2,80}?)\s*(?=\n|$|Kontrollnummer|Sendungsnummer|Tracking)", re.I),
+    re.compile(r"\bZustellung wurde verschoben\.\s+Von:?\s+([^\n]{2,80}?)\s*(?=\n|$|Neuer Termin)", re.I),
+)
+
+
+def _mail_term(text: str) -> tuple[str, str, bool]:
+    """(Termin JJJJ-MM-TT, Zeitfenster, verschoben) aus einer deutschen UPS-Mail; ein neuer Termin geht vor."""
+    flat = re.sub(r"\s+", " ", text)
+    for hint in sorted(_MAIL_TERM.finditer(flat), key=lambda m: m.group("new") is None):
+        m = _MAIL_DATE.match(flat, hint.end())
+        if not m:
+            continue
+        day, month, year, h1, m1, h2, m2 = m.groups()
+        try:
+            eta = date(int(year), int(month), int(day)).isoformat()
+        except ValueError:
+            continue
+        window = ""
+        if h1:
+            start, end = f"{int(h1):02d}:{m1}", f"{int(h2):02d}:{m2}"
+            window = f"{start}–{end}" if start < end else ""
+        return eta, window, hint.group("new") is not None
+    return "", "", False
+
+
+def _mail_shipper(text: str) -> str:
+    """Versendername aus einer deutschen UPS-Mail, sonst leer."""
+    for pattern in _MAIL_SHIPPER:
+        if m := pattern.search(text):
+            name = re.sub(r"\s+", " ", m.group(1)).strip(" :,;")
+            if 2 <= len(name) <= 60 and "http" not in name:
+                return name
+    return ""
 
 
 def _iso_date(value: object) -> str:
@@ -282,4 +327,20 @@ class UpsProvider(ApiProvider):
     def parse_email(self, mail: Mail) -> list[Shipment]:
         if not self.handles_sender(mail.sender):
             return []
-        return parse_carrier_email(self, mail)
+        shipments = parse_carrier_email(self, mail)
+        text = mail.text.replace("\xa0", " ")
+        eta, window, rescheduled = _mail_term(text)
+        shipper = _mail_shipper(text)
+        for shipment in shipments:
+            if shipper:
+                shipment.description = shipper
+            if not eta or shipment.is_final:
+                continue
+            shipment.eta, shipment.eta_window = eta, window
+            if shipment.status in (Status.ANNOUNCED, Status.IN_TRANSIT):
+                # Ein Zeitfenster für den Tag der Mail nennt UPS erst, wenn das Paket auf der Tour ist
+                if window and eta == mail_reference_date(mail).isoformat():
+                    shipment.status = Status.OUT_FOR_DELIVERY
+                elif rescheduled:
+                    shipment.status = Status.IN_TRANSIT
+        return shipments

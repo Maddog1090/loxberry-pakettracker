@@ -122,6 +122,8 @@ _RELATIVE = re.compile(r"(?<!guten )(?P<lead>\b(?:kommt|arriving|arrives)\s+)?"
                        r"\b(?P<word>übermorgen|heute|morgen|today|tomorrow)\b", re.I)
 _RELATIVE_OFFSET = {"heute": 0, "morgen": 1, "übermorgen": 2, "today": 0, "tomorrow": 1}
 _WEEKDAYS = ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+# Exakt dieser Betreff: „Ihre Sendung von <Shop> …“ enthält dagegen den Shop und bleibt erhalten
+_GENERIC_DESCRIPTION = re.compile(r"\s*Ihre Sendung ist abholbereit[.!]?\s*", re.I)
 _SEPARATORS = "–—\\-·:,|"
 
 
@@ -194,10 +196,18 @@ class Shipment:
     remaining_stops: int | None = None
     last_location: str = ""        # Ort des letzten Ereignisses
     tracking_error: str = ""       # letzter Abfragefehler (Code, z.B. tracking_not_found); Status bleibt erhalten
+    # 1.1.1 – Packstation laut Mail und verdeckte Doppelanzeige (siehe packstation.py)
+    pickup_station: str = ""
+    duplicate_of: str = ""         # ID der DHL-Sendung, die dieses Amazon-Paket bereits anzeigt
 
     @property
     def id(self) -> str:
         return f"{self.provider}:{self.tracking_number}"
+
+    @property
+    def has_generic_description(self) -> bool:
+        """Beschreibung ist nur der nichtssagende Betreff der DHL-Abholmail."""
+        return bool(_GENERIC_DESCRIPTION.fullmatch(self.description))
 
     @property
     def is_final(self) -> bool:
@@ -235,18 +245,22 @@ class Shipment:
         """Statustext mit relativen Tagesangaben, die zum heutigen Tag passen."""
         return render_relative(self.status_text, local_date(self.last_update), today)
 
-    def eta_text(self, today: date, stale: bool = False) -> str:
-        """Termin als Text, bei jedem Lauf neu: „kommt heute“, „kommt morgen“, „kommt am Fr 09.10.“ …"""
+    def eta_text(self, today: date, stale: bool = False, mark_forecast: bool = False) -> str:
+        """Termin als Text, bei jedem Lauf neu: „kommt heute“, „kommt morgen“, „kommt am Fr 09.10.“ …
+
+        mark_forecast: „kommt vorauss. …“, solange die Sendung nicht in Zustellung ist.
+        """
         eta = parse_date(self.eta)
         if self.is_final or eta is None:
             return ""
         delta = (eta - today).days
+        verb = "kommt vorauss." if mark_forecast and self.status != Status.OUT_FOR_DELIVERY else "kommt"
         if delta == 0:
-            return "kommt heute"
+            return f"{verb} heute"
         if delta == 1:
-            return "kommt morgen"
+            return f"{verb} morgen"
         if delta > 1:
-            return f"kommt am {_WEEKDAYS[eta.weekday()]} {eta:%d.%m.}"
+            return f"{verb} am {_WEEKDAYS[eta.weekday()]} {eta:%d.%m.}"
         if stale:
             return f"Termin {eta:%d.%m.} überschritten"
         return f"verspätet – ursprünglicher Termin {eta:%d.%m.}"
@@ -264,8 +278,10 @@ class Shipment:
         for origin in other.origins:
             if origin not in self.origins:
                 self.origins.append(origin)
-        if other.description and not self.description:
+        if other.description and (not self.description or self.has_generic_description):
             self.description = other.description
+        if other.pickup_station:
+            self.pickup_station = other.pickup_station
         if other.reference and not self.reference:
             self.reference = other.reference
         if not status:
@@ -313,6 +329,8 @@ class Shipment:
             "remaining_stops": self.remaining_stops,
             "last_location": self.last_location,
             "tracking_error": self.tracking_error,
+            "pickup_station": self.pickup_station,
+            "duplicate_of": self.duplicate_of,
         }
 
     @classmethod
@@ -337,4 +355,6 @@ class Shipment:
             remaining_stops=data.get("remaining_stops") if isinstance(data.get("remaining_stops"), int) else None,
             last_location=str(data.get("last_location") or ""),
             tracking_error=str(data.get("tracking_error") or ""),
+            pickup_station=str(data.get("pickup_station") or ""),
+            duplicate_of=str(data.get("duplicate_of") or ""),
         )

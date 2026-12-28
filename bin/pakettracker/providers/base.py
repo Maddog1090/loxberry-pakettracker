@@ -205,14 +205,27 @@ DEFAULT_EMAIL_RULES: tuple[tuple[Status, tuple[str, ...]], ...] = (
 
 # Sätze über einen künftigen Zustand („Wir benachrichtigen Sie, sobald Ihr Paket in Zustellung ist“,
 # „Ihr Paket wird morgen zugestellt“) beschreiben NICHT den aktuellen Status.
-_CONDITIONAL = re.compile(r"[^.!?\n]*\b(?:sobald|wenn|falls|benachrichtigen|informieren|sie erhalten eine)\b[^.!?\n]*", re.I)
+_CONDITIONAL = re.compile(r"\b(?:sobald|wenn|falls|benachrichtigen|informieren|sie erhalten eine)\b", re.I)
+_SENTENCE = re.compile(r"[^.!?\n]+")
 _FUTURE = re.compile(r"\b(?:wird|werden)\b(?P<mid>[^.!?\n]{0,60}?)\b(?:zugestellt|geliefert)\b", re.I)
+# Umgekehrte Wortstellung: „Pakete, die an Ihre Adresse zugestellt werden“, „kann morgen geliefert werden“.
+# „konnte zugestellt werden“ ist dagegen abgeschlossen, „nicht zugestellt werden“ bleibt ein Problem.
+_FUTURE_REVERSED = re.compile(r"(?P<mid>[^.!?\n]{0,160}?)(?<!nicht )\b(?:zugestellt|geliefert)\s+(?:wird|werden)\b", re.I)
 
 
 def _current_state_text(text: str) -> str:
-    low = _CONDITIONAL.sub(" ", text.lower())
-    # „wird heute zugestellt“ bleibt (= heute in Zustellung), „wird morgen zugestellt“ ist nur ein Termin
-    return _FUTURE.sub(lambda m: m.group(0) if "heute" in m.group("mid") else " ", low)
+    low = _SENTENCE.sub(lambda m: " " if _CONDITIONAL.search(m.group(0)) else m.group(0), text.lower())
+
+    def future(m: re.Match, keep: str = "") -> str:
+        mid = m.group("mid")
+        if re.search(r"\b(?:nicht|konnten?)\b", mid):
+            return m.group(0)
+        # „wird heute (zwischen 10 und 12 Uhr) zugestellt“ = heute in Zustellung, „wird morgen zugestellt“ nur ein Termin
+        return f"{keep} heute zugestellt" if re.search(r"\bheute\b", mid) else f"{keep} "
+
+    low = _FUTURE.sub(future, low)
+    # Hier steht vor dem Verb der ganze Satzanfang („Ihr Paket ist unterwegs und soll …“) – er bleibt erhalten
+    return _FUTURE_REVERSED.sub(lambda m: future(m, m.group("mid")), low)
 
 
 def status_from_keywords(text: str,

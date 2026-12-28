@@ -51,6 +51,7 @@ from datetime import datetime, timedelta, timezone
 
 from .. import __version__
 from ..models import LOCAL_TZ, Shipment, Status, TrackingEvent, parse_ts
+from ..packstation import DHL_LABEL, station_number
 from ..registry import register
 from ..schema import Field
 from ..sources.mail import Mail
@@ -893,4 +894,11 @@ class DhlProvider(ApiProvider):
     def parse_email(self, mail: Mail) -> list[Shipment]:
         if not self.handles_sender(mail.sender):
             return []
-        return parse_carrier_email(self, mail)
+        shipments = parse_carrier_email(self, mail)
+        station = station_number(f"{mail.subject}\n{mail.text}")
+        for shipment in shipments:
+            if station and shipment.status == Status.PICKUP_READY:
+                shipment.pickup_station = station
+                if shipment.has_generic_description:  # „Ihre Sendung ist abholbereit“ sagt in Loxone nichts aus
+                    shipment.description = f"{DHL_LABEL} {station}"
+        return shipments

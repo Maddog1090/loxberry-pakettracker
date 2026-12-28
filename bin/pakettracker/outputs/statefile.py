@@ -17,7 +17,10 @@ def write(path: Path, snapshot: dict) -> None:
 def load_shipments(path: Path) -> list[Shipment]:
     data = read_json(path, {})
     result = []
-    for item in data.get("shipments", []) if isinstance(data, dict) else []:
+    if not isinstance(data, dict):
+        return result
+    # hidden_shipments: verdeckte Amazon-Pakete (packstation.py) – nicht sichtbar, aber weiter Teil des Gedächtnisses
+    for item in [*data.get("shipments", []), *data.get("hidden_shipments", [])]:
         try:
             result.append(Shipment.from_dict(item))
         except (KeyError, TypeError):

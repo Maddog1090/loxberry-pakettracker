@@ -31,3 +31,23 @@ def plugin_root(tmp_path, monkeypatch):
     paths = get_paths()
     config.init(paths)
     return paths
+
+
+@pytest.fixture
+def fixture_clock(monkeypatch):
+    """Stellt die Uhr auf die Zeit der Testmails (Oktober 2026).
+
+    Sonst fallen die .eml-Dateien irgendwann aus dem Abrufzeitraum (höchstens 90 Tage) bzw. der Höchstdauer.
+    """
+    from datetime import datetime, timezone
+
+    from pakettracker import engine
+    from pakettracker.sources import mail
+
+    class FixtureDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 10, 3, 12, 0, tzinfo=timezone.utc).astimezone(tz)
+
+    monkeypatch.setattr(mail, "datetime", FixtureDatetime)
+    monkeypatch.setattr(engine, "datetime", FixtureDatetime)

@@ -229,7 +229,8 @@ Zusätzlich gibt es `email`, `errors` (Anzahl Fehler im Lauf) und `last_full_suc
 3. Manuelle Einträge aus `tracked.json` übernehmen; in der UI gelöschte verwerfen
 4. Nicht abgeschlossene Sendungen live abfragen (im Testmodus: simulierte Daten)
 5. Aufräumen: zugestellte nach `keep_delivered_days`, veraltete nach `max_age_days`
-6. `state.json` schreiben, MQTT publizieren
+6. Mit `providers.amazon.hide_at_packstation`: Amazon-Pakete ausblenden, die eine DHL-Sendung an derselben Packstation bereits anzeigt (`packstation.py`). Sie stehen nicht in `shipments`, sondern in `hidden_shipments` und bleiben so Teil des Gedächtnisses (`duplicate_of` = ID der DHL-Sendung)
+7. `state.json` schreiben, MQTT publizieren
 
 Beim Zusammenführen gilt: Neuere Informationen (`last_update`) gewinnen. Eine ältere Mail überschreibt also keinen neueren API-Status. Ergebnisse einer Live-Abfrage sind zusätzlich **maßgeblich** (`merge(authoritative=True)`): Sie gelten auch dann, wenn ihr Ereigniszeitpunkt älter ist als eine zwischenzeitlich eingegangene Mailprognose. Jede erfolgreiche Abfrage mit Status setzt `live_checked`.
 

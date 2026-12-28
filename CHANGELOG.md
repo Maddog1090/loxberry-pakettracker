@@ -4,6 +4,22 @@ Alle nennenswerten Änderungen am Plugin. Format nach [Keep a Changelog](https:/
 
 > Die Versionen bis einschließlich 0.2.2 entstanden am 2026-10-02 während der Entwicklung und wurden nicht öffentlich veröffentlicht. Die Datumsangaben sind die Build-Daten. 0.2.2 ist die erste zur Veröffentlichung vorgesehene Version.
 
+## [1.1.1] – 2026-12-28
+
+Danke an elixier (Meldungen und Vorschläge) und stefan01220 (Analyse und Lösung zu „Abgeholt“).
+
+### Behoben
+- **Amazon an DHL-Packstation:** Die Mail „Abgeholt: …“ setzte die Sendung auf *Angekündigt* zurück; jetzt *Zugestellt* (#2).
+- **UPS-Versandbenachrichtigung als „Zugestellt“:** Sätze wie „Pakete, die an Ihre Adresse zugestellt werden“ gelten nicht mehr als Zustellung (alle Paketdienste). „Wird heute zwischen 10 und 12 Uhr zugestellt“ wird als *In Zustellung* erkannt (#4).
+- **UPS-Termine** im Format `TT/MM/JJJJ` samt Zeitfenster werden aus deutschen Mails übernommen, auch nach einer Verschiebung („Neuer Termin für Zustellung“) (#4).
+- Mails mit sehr langen Textzeilen konnten die Auswertung stark verzögern.
+
+### Hinzugefügt
+- Amazon: Einstellung *Nur DHL anzeigen, wenn das Paket an einer DHL-Packstation liegt* gegen doppelte Einträge (Standard: aus) (#3).
+- UPS: Versender als Beschreibung (deutsche Mails, neue Sendungen) (#2); ein Zeitfenster für den Tag der Mail gilt als *In Zustellung* (#4).
+- DHL: „DHL-Packstation 191“ statt „Ihre Sendung ist abholbereit“ als Beschreibung (#4).
+- Allgemein: Einstellung *Unbestätigte Termine als voraussichtlich kennzeichnen* – `eta_text` lautet dann „kommt vorauss. heute“ (Standard: aus) (#4).
+
 ## [1.1.0] – 2026-10-07
 
 ### Hinzugefügt

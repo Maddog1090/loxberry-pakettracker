@@ -29,7 +29,7 @@ def _status_text(s: Shipment, today: date) -> str:
 EXTRA_EMPTY = {"live_tracking": "", "remaining_stops": "", "last_update": "", "last_checked": "", "tracking_error": ""}
 
 
-def _slot(index: int, s: Shipment | None, today: date | None = None) -> dict:
+def _slot(index: int, s: Shipment | None, today: date | None = None, mark_forecast: bool = False) -> dict:
     if s is None:
         return {"slot": index, "used": 0, "provider": "", "tracking_number": "", "description": "",
                 "status": "", "status_code": 0, "status_label": "", "status_text": "", "eta": "", "eta_window": "",
@@ -38,23 +38,23 @@ def _slot(index: int, s: Shipment | None, today: date | None = None) -> dict:
     return {"slot": index, "used": 1, "provider": s.provider, "tracking_number": s.tracking_number,
             "description": s.description, "status": s.status.key, "status_code": int(s.status),
             "status_label": s.status.label, "status_text": _status_text(s, today), "eta": s.eta,
-            "eta_window": s.eta_window, "eta_text": s.eta_text(today),
+            "eta_window": s.eta_window, "eta_text": s.eta_text(today, mark_forecast=mark_forecast),
             "live_tracking": s.live_tracking, "remaining_stops": "" if s.remaining_stops is None else s.remaining_stops,
             "last_update": s.last_update, "last_checked": s.live_checked, "tracking_error": s.tracking_error}
 
 
-def _shipment(s: Shipment, today: date, stale: bool) -> dict:
+def _shipment(s: Shipment, today: date, stale: bool, mark_forecast: bool = False) -> dict:
     data = s.to_dict()
     data["status_text"] = _status_text(s, today)
     data["status_text_raw"] = s.status_text  # Original, Grundlage für die Neuberechnung im nächsten Lauf
-    data["eta_text"] = s.eta_text(today, stale)
+    data["eta_text"] = s.eta_text(today, stale, mark_forecast)
     data["stale"] = stale
     return data
 
 
 def build(shipments: list[Shipment], provider_ids: list[str], slots: int, mock_mode: bool,
           today: date | None = None, provider_info: dict[str, dict] | None = None,
-          now: datetime | None = None) -> dict:
+          now: datetime | None = None, mark_forecast: bool = False) -> dict:
     now = now or datetime.now(timezone.utc)
     today = today or local_today(now)
     stale_ids = {s.id for s in shipments if s.is_stale(today, now)}
@@ -87,6 +87,6 @@ def build(shipments: list[Shipment], provider_ids: list[str], slots: int, mock_m
             }
             for pid in provider_ids
         },
-        "slots": [_slot(i + 1, visible[i] if i < len(visible) else None, today) for i in range(slots)],
-        "shipments": [_shipment(s, today, s.id in stale_ids) for s in sorted(shipments, key=_sort_key)],
+        "slots": [_slot(i + 1, visible[i] if i < len(visible) else None, today, mark_forecast) for i in range(slots)],
+        "shipments": [_shipment(s, today, s.id in stale_ids, mark_forecast) for s in sorted(shipments, key=_sort_key)],
     }

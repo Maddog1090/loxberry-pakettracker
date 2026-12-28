@@ -65,6 +65,9 @@ CORE_SECTIONS: tuple[Section, ...] = (
         Field("keep_delivered_days", "Zugestellte Sendungen behalten (Tage)", "int", 1, min=0, max=30,
               help="0 = nur am Tag der Zustellung anzeigen."),
         Field("max_age_days", "Sendungen ohne Aktualisierung entfernen nach (Tagen)", "int", 30, min=1, max=365),
+        Field("mark_forecast", "Unbestätigte Termine als voraussichtlich kennzeichnen", "bool", False,
+              help="eta_text lautet „kommt vorauss. heute“, solange die Sendung nicht in Zustellung ist, "
+                   "danach „kommt heute“."),
         Field("mock_mode", "Testmodus (keine echten Anbieter-Abfragen)", "bool", True,
               help="Anbieter liefern simulierte Statuswerte. Zum Einrichten der Loxone-Anbindung gedacht."),
         Field("loglevel", "Loglevel", "select", "info", options=("debug", "info", "warning", "error")),

@@ -1,6 +1,6 @@
 # Pakettracker für LoxBerry – Benutzeranleitung
 
-Version 1.1.0 · Autor: ToRe90 · Kontakt: existenzz-cod2@gmx.de
+Version 1.1.1 · Autor: ToRe90 · Kontakt: existenzz-cod2@gmx.de
 
 Diese Anleitung richtet sich an Anwender, die das Plugin einrichten und nutzen möchten. Programmierkenntnisse sind nicht nötig. Für einige Schritte (Logs per SSH, Backup) sind Grundkenntnisse im Umgang mit dem LoxBerry hilfreich.
 
@@ -430,6 +430,12 @@ Amazon bietet für Kunden keine Schnittstelle zur Sendungsverfolgung an. Das Plu
 
 **Bestellungen ohne Sendungsnummer:** Nach der Bestellbestätigung kennt das Plugin nur die Bestellnummer. Es legt einen Platzhalter `ORDER-<Bestellnummer>` an (Status „Angekündigt“, mit Liefertermin). Kommt die Versandmail mit der echten Sendungsnummer, ersetzt diese den Platzhalter automatisch. Ein Duplikat entsteht dabei nicht.
 
+**Lieferung an eine DHL-Packstation (seit 1.1.1):** Die Mail „Abgeholt: …“ schließt die Sendung ab. Amazon nennt bei Packstationen keine DHL-Sendungsnummer, deshalb erscheint das Paket doppelt: einmal unter Amazon, einmal unter DHL. Mit **Nur DHL anzeigen, wenn das Paket an einer DHL-Packstation liegt** (Standard: aus) blendet das Plugin das Amazon-Paket aus:
+- Je abholbereiter DHL-Sendung wird höchstens ein Amazon-Paket ausgeblendet. Beide müssen an derselben Packstation liegen (soweit die Nummer bekannt ist) und innerhalb von 3 Tagen gemeldet worden sein. Fehlt die DHL-Mail, bleibt das Amazon-Paket sichtbar.
+- Ist die Zuordnung eindeutig, erhält die DHL-Sendung den Artikelnamen, z.B. `Amazon: Kaffeemaschine in DHL-Packstation 191`. Bei mehreren möglichen Paketen wird kein Name geraten.
+- Grenze: Liegt zur selben Zeit ein fremdes DHL-Paket in derselben Packstation und fehlt die DHL-Mail zum Amazon-Paket, kann das Amazon-Paket fälschlich ausgeblendet werden.
+- Schalter wieder aus: Ausgeblendete Pakete erscheinen beim nächsten Lauf wieder.
+
 ---
 
 ## 13. Hermes einrichten
@@ -509,6 +515,8 @@ Dann **„Speichern & Verbindung testen“** klicken. Der Test meldet sich nur b
 
 UPS-Nummern beginnen mit `1Z` und sind 18 Zeichen lang. UPS-Mails (`ups.com`) werden zusätzlich ausgewertet. Ohne Zugangsdaten arbeitet UPS nur über E-Mail.
 
+Aus deutschen UPS-Mails liest das Plugin seit 1.1.1 auch den Versender (als Beschreibung) sowie Termine im Format `TT/MM/JJJJ` mit Zeitfenster, z.B. nach einer Terminverschiebung. Gilt das Zeitfenster für den Tag der Mail, wird die Sendung als „In Zustellung“ geführt. Bereits gespeicherte Sendungen behalten ihre Beschreibung.
+
 ---
 
 ## 17. MQTT einrichten
@@ -570,7 +578,7 @@ Loxone kann keine wechselnden Listen verarbeiten. Deshalb stehen die wichtigsten
 | `pakettracker/slot/1/description` | Beschreibung | `USB-C Kabel 2m` |
 | `pakettracker/slot/1/eta` | Termin (JJJJ-MM-TT) | `2026-10-02` |
 | `pakettracker/slot/1/eta_window` | Zustellzeitfenster (Ortszeit), leer wenn unbekannt – derzeit von Hermes (Live-Abfrage), DHL und UPS | `10:00–14:00` |
-| `pakettracker/slot/1/eta_text` | Termin als Text, bei jedem Lauf neu: `kommt heute`, `kommt morgen`, `kommt am Fr 09.10.`, bei verspäteten Live-Sendungen `verspätet – ursprünglicher Termin 01.10.`; leer ohne Termin | `kommt heute` |
+| `pakettracker/slot/1/eta_text` | Termin als Text, bei jedem Lauf neu: `kommt heute`, `kommt morgen`, `kommt am Fr 09.10.`, bei verspäteten Live-Sendungen `verspätet – ursprünglicher Termin 01.10.`; mit der Einstellung *Unbestätigte Termine als voraussichtlich kennzeichnen* (seit 1.1.1) `kommt vorauss. heute`, solange die Sendung nicht in Zustellung ist; leer ohne Termin | `kommt heute` |
 | `pakettracker/slot/1/live_tracking` | seit 1.1.0, optional: `active`, `finished`, `verification_required` (Live-Daten nur nach Verifikation beim Paketdienst), `unavailable`; leer = unbekannt | `verification_required` |
 | `pakettracker/slot/1/remaining_stops` | seit 1.1.0, optional: Zustellstopps bis zur Zustellung – nur, wenn der Paketdienst sie öffentlich liefert; sonst leer | `8` |
 | `pakettracker/slot/1/last_update` | seit 1.1.0: Zeitpunkt der letzten Statusinformation des Paketdienstes (ISO) | `2026-10-07T08:10:00+02:00` |
@@ -932,6 +940,7 @@ LoxBerry → **Plugin-Verwaltung** → Pakettracker → **Deinstallieren**. Dabe
 | Abfrageintervall (Minuten) | 15 | Wie oft das Plugin aktualisiert (mindestens 5) |
 | Zugestellte Sendungen behalten (Tage) | 1 | 0 = nur am Tag der Zustellung anzeigen |
 | Sendungen ohne Aktualisierung entfernen nach (Tagen) | 30 | gilt nicht für manuell eingetragene Sendungen |
+| Unbestätigte Termine als voraussichtlich kennzeichnen | aus |
 | Testmodus | an | siehe [Abschnitt 6](#6-testmodus) |
 | Loglevel | info | debug, info, warning, error |
 
@@ -967,6 +976,6 @@ LoxBerry → **Plugin-Verwaltung** → Pakettracker → **Deinstallieren**. Dabe
 |---|---|---|
 | DHL | an | API-Key, DHL-Schnittstelle (automatisch), API-Secret, Tracking-Benutzerkennung/-Passwort (optional), Sprache, PLZ, Mindestabstand (60), Tageslimit (250) |
 | UPS | an | Client-ID, Client-Secret, Umgebung, Sprache, Mindestabstand (60), Tageslimit (250) |
-| Amazon | an | Absender-Domains |
+| Amazon | an | Absender-Domains, Nur DHL anzeigen bei DHL-Packstation (aus) |
 | Hermes, DPD, GLS | an | – |
 | FedEx, TNT | aus | – |

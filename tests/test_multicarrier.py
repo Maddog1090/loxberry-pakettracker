@@ -5,10 +5,14 @@ from datetime import date
 import sys
 import types
 
+import pytest
+
 from pakettracker import config, engine
 from pakettracker.outputs import mqtt
 
 from conftest import FIXTURES
+
+pytestmark = pytest.mark.usefixtures("fixture_clock")
 
 
 def _cfg(paths, eml_dir, **general):
